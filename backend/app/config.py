@@ -1,0 +1,55 @@
+"""App settings. Every value can be overridden with an env var prefixed MOSAIC_ (see .env.example)."""
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+MB = 1024 * 1024
+GB = 1024 * MB
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="MOSAIC_", extra="ignore")
+
+    env: str = "dev"  # dev | prod
+    database_url: str = "sqlite+aiosqlite:///./mosaic.db"
+    auto_create_tables: bool = True
+
+    jwt_secret: str = "dev-only-secret-change-me-in-production-0000"
+    jwt_ttl_minutes: int = 60 * 24 * 30
+
+    public_base_url: str = "http://localhost:8000"  # this API
+    app_base_url: str = "http://localhost:8081"  # the Expo web app (used in links/emails)
+
+    storage_backend: str = "local"  # local | r2
+    local_storage_dir: str = "./.storage"
+    r2_endpoint_url: str = ""
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
+    r2_bucket: str = "mosaic"
+
+    email_backend: str = "console"
+
+    # Product rules (docs/SPEC.md)
+    max_photo_bytes: int = 25 * MB
+    free_album_limit_bytes: int = 500 * MB
+    free_album_max_members: int = 5
+    free_albums_per_user: int = 1
+    free_inactivity_days: int = 7
+    free_warning_days: tuple[int, ...] = (2, 1)
+    premium_warning_days: tuple[int, ...] = (30, 14, 7, 1)
+    pending_photo_ttl_days: int = 7
+    pending_photo_warning_day: int = 5
+    stale_upload_hours: int = 24
+    max_folder_depth: int = 3
+    dev_premium_limit_bytes: int = 5 * GB
+
+    otp_ttl_minutes: int = 10
+    otp_max_attempts: int = 5
+    otp_max_requests_per_hour: int = 5
+    invite_max_password_attempts: int = 5
+    invite_attempt_window_minutes: int = 15
+
+
+settings = Settings()
+
+if settings.env == "prod" and settings.jwt_secret == "dev-only-secret-change-me-in-production-0000":
+    raise RuntimeError("Set MOSAIC_JWT_SECRET in production")
