@@ -41,7 +41,7 @@ export function OfflineRowsSection({ label }: { label: string }) {
             {previews[a.id]?.[0] ? (
               <Image source={{ uri: previews[a.id]![0]!, cacheKey: `offline-cover-${a.id}` }} style={[s.cover, { backgroundColor: c.surface2 }]} contentFit="cover" />
             ) : (
-              <View style={[s.cover, s.center, { backgroundColor: c.surface2 }]}><Icon name="archive-outline" color={c.text3} /></View>
+              <View style={[s.cover, s.center, { backgroundColor: c.surface2 }]}><Icon name="images-outline" color={c.text3} /></View>
             )}
             <View style={{ flex: 1, minWidth: 0 }}>
               <Txt v="bodyStrong" numberOfLines={1}>{a.name}</Txt>
@@ -62,7 +62,7 @@ export function OfflineCardGrid() {
     <CardGrid
       leadFirst
       lead={{ label: "New offline album", icon: "add", hint: HINT, onPress: goNew }}
-      items={items.map((a) => ({ key: a.id, title: a.name, meta: meta(a), urls: previews[a.id] ?? [], icon: "archive-outline", onPress: () => openAlbum(a.id) }))}
+      items={items.map((a) => ({ key: a.id, title: a.name, meta: meta(a), urls: previews[a.id] ?? [], icon: "images-outline", onPress: () => openAlbum(a.id) }))}
     />
   );
 }

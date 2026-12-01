@@ -21,7 +21,7 @@ export function Collage({ urls, cacheKey, fallbackIcon = "images-outline" }: { u
   return (
     <View style={[s.collage, { backgroundColor: c.surface2 }]}>
       {urls.length === 0 ? (
-        <View style={s.center}><Icon name={fallbackIcon} size={30} color={c.text3} /></View>
+        <View style={[s.center, { flex: 1 }]}><Icon name={fallbackIcon} size={30} color={c.text3} /></View>
       ) : urls.length === 1 ? (
         img(urls[0]!, 0, StyleSheet.absoluteFill)
       ) : (
