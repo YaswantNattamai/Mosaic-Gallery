@@ -19,12 +19,12 @@ async def _run(env, now):
         return await run_maintenance(s, now=now)
 
 
-async def test_free_album_inactivity_warnings_then_deletion(env):
+async def test_free_album_warnings_then_deletion_7_days_after_creation(env):
     c = await env.login("c@x.com")
     album = await env.album(c, name="Goa")
     await env.upload(c, album["id"], b"pic")
     start = utcnow()
-    await _set(env, Album, album["id"], last_activity_at=start)
+    await _set(env, Album, album["id"], created_at=start)
     env.mailer.outbox.clear()
 
     report = await _run(env, start + timedelta(days=3))
@@ -48,13 +48,25 @@ async def test_free_album_inactivity_warnings_then_deletion(env):
         assert (await s.scalars(select(Photo))).all() == []
 
 
-async def test_activity_resets_timer(env):
+async def test_opening_a_free_album_does_not_extend_it(env):
     c = await env.login("c@x.com")
     album = await env.album(c)
-    await _set(env, Album, album["id"], last_activity_at=utcnow() - timedelta(days=6))
-    await env.client.get(f"/albums/{album['id']}", headers=c)  # someone opens it
-    report = await _run(env, utcnow() + timedelta(hours=1))
-    assert report.albums_deleted == [] and report.albums_warned == []
+    created = utcnow() - timedelta(days=6, hours=23)
+    await _set(env, Album, album["id"], created_at=created)
+    r = await env.client.get(f"/albums/{album['id']}", headers=c)  # someone opens it
+    assert r.json()["expires_at"].startswith((created + timedelta(days=7)).isoformat()[:16])
+    report = await _run(env, utcnow() + timedelta(hours=2))
+    assert report.albums_deleted == [album["id"]]
+
+
+async def test_expires_at_for_each_plan(env):
+    c = await env.login("c@x.com")
+    free = await env.album(c)
+    premium = await env.album(c, plan="premium", name="P")
+    from datetime import datetime
+    gap = datetime.fromisoformat(free["expires_at"]) - datetime.fromisoformat(free["created_at"])
+    assert gap == timedelta(days=7)
+    assert premium["expires_at"] == premium["paid_until"]
 
 
 async def test_pending_photos_warned_then_deleted(env):
@@ -67,12 +79,12 @@ async def test_pending_photos_warned_then_deleted(env):
     env.mailer.outbox.clear()
 
     now = uploaded + timedelta(days=5, hours=1)
-    await _set(env, Album, aid, last_activity_at=now)
+    await _set(env, Album, aid, created_at=now - timedelta(days=1))
     report = await _run(env, now)
     assert report.pending_warned == 1 and len(env.mailer.outbox) == 2  # creator + admin
 
     now = uploaded + timedelta(days=7, hours=1)
-    await _set(env, Album, aid, last_activity_at=now)
+    await _set(env, Album, aid, created_at=now - timedelta(days=1))
     report = await _run(env, now)
     assert report.pending_deleted == 1
     async with env.sessions() as s:

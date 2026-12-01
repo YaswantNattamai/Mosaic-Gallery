@@ -97,7 +97,6 @@ class Album(Base):
     storage_limit_bytes: Mapped[int] = mapped_column(BigInteger)
     storage_used_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
     ad_free: Mapped[bool] = mapped_column(Boolean, default=False)
-    last_activity_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     paid_until: Mapped[datetime | None] = mapped_column(UTCDateTime)  # premium only
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 

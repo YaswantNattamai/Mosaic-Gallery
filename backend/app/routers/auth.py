@@ -1,12 +1,13 @@
 from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from ..config import settings
 from ..deps import CurrentUser, Session
 from ..mailer import get_mailer
-from ..models import OtpCode, User, utcnow
+from ..models import Album, OtpCode, User, utcnow
+from ..services import delete_album
 from ..schemas import OtpRequest, OtpVerify, TokenOut, UserOut, UserUpdate
 from ..security import create_access_token, hash_otp, new_otp_code
 
@@ -75,3 +76,14 @@ async def update_me(body: UserUpdate, user: CurrentUser, session: Session) -> Us
     user.name = body.name.strip()
     await session.commit()
     return user
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_me(user: CurrentUser, session: Session) -> None:
+    """Deletes the account (required by Google Play). Albums the user created are deleted with all
+    their photos. In other albums, their photos stay and are shown as uploaded by a deleted user."""
+    for album in await session.scalars(select(Album).where(Album.creator_id == user.id)):
+        await delete_album(session, album)
+    await session.execute(delete(OtpCode).where(OtpCode.email == user.email))
+    await session.execute(delete(User).where(User.id == user.id))  # memberships cascade
+    await session.commit()

@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
 
 from ..config import settings
-from ..deps import Access, CurrentUser, Session, touch_activity
+from ..deps import Access, CurrentUser, Session
 from ..models import ROLE_RANK, Album, InviteAttempt, InviteLink, Membership, Plan, Role, utcnow
 from ..schemas import InviteCreate, InviteJoin, InviteOut, InvitePreview, JoinResult
 from ..security import hash_password, new_token, verify_password
@@ -44,7 +44,6 @@ async def create_invite(body: InviteCreate, access: Access, user: CurrentUser, s
         created_by=user.id,
     )
     session.add(link)
-    touch_activity(access.album)
     await session.commit()
     return invite_out(link)
 
@@ -124,6 +123,5 @@ async def join(token: str, body: InviteJoin, user: CurrentUser, session: Session
         session.add(Membership(album_id=album.id, user_id=user.id, role=link.role))
 
     link.uses += 1
-    touch_activity(album)
     await session.commit()
     return JoinResult(album_id=album.id, role=link.role)

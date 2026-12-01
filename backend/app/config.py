@@ -26,14 +26,19 @@ class Settings(BaseSettings):
     r2_secret_access_key: str = ""
     r2_bucket: str = "mosaic"
 
-    email_backend: str = "console"
+    email_backend: str = "console"  # console | smtp
+    email_from: str = "Mosaic Gallery <no-reply@localhost>"
+    smtp_host: str = ""
+    smtp_port: int = 587  # 587 = STARTTLS, 465 = implicit TLS
+    smtp_username: str = ""
+    smtp_password: str = ""
 
     # Product rules (docs/SPEC.md)
     max_photo_bytes: int = 25 * MB
     free_album_limit_bytes: int = 500 * MB
     free_album_max_members: int = 5
     free_albums_per_user: int = 1
-    free_inactivity_days: int = 7
+    free_album_lifetime_days: int = 7  # free albums are deleted this long after creation
     free_warning_days: tuple[int, ...] = (2, 1)
     premium_warning_days: tuple[int, ...] = (30, 14, 7, 1)
     pending_photo_ttl_days: int = 7
@@ -51,5 +56,15 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
-if settings.env == "prod" and settings.jwt_secret == "dev-only-secret-change-me-in-production-0000":
-    raise RuntimeError("Set MOSAIC_JWT_SECRET in production")
+if settings.env == "prod":
+    problems = []
+    if settings.jwt_secret == "dev-only-secret-change-me-in-production-0000" or len(settings.jwt_secret) < 32:
+        problems.append("MOSAIC_JWT_SECRET must be a random string of at least 32 characters")
+    if settings.email_backend != "smtp":
+        problems.append("MOSAIC_EMAIL_BACKEND must be smtp (sign-in codes can't be delivered otherwise)")
+    if settings.storage_backend != "r2":
+        problems.append("MOSAIC_STORAGE_BACKEND must be r2")
+    if settings.database_url.startswith("sqlite"):
+        problems.append("MOSAIC_DATABASE_URL must point to PostgreSQL")
+    if problems:
+        raise RuntimeError("Production settings are incomplete:\n- " + "\n- ".join(problems))

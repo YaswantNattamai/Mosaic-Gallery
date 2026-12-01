@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db import get_session
-from .models import ROLE_RANK, Album, Membership, Plan, Role, User, utcnow
+from .models import ROLE_RANK, Album, Membership, Role, User
 from .security import decode_access_token
 
 Session = Annotated[AsyncSession, Depends(get_session)]
@@ -57,8 +57,3 @@ async def album_access(album_id: str, user: CurrentUser, session: Session) -> Al
 
 Access = Annotated[AlbumAccess, Depends(album_access)]
 
-
-def touch_activity(album: Album) -> None:
-    """Any member opening a free album resets its inactivity timer."""
-    if album.plan == Plan.FREE:
-        album.last_activity_at = utcnow()

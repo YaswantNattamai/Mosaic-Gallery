@@ -11,7 +11,8 @@ from .routers import albums, auth, folders, invites, local_storage, photos, tags
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    if settings.auto_create_tables:
+    # Dev convenience only. Production schema changes go through Alembic: `alembic upgrade head`.
+    if settings.auto_create_tables and settings.env == "dev":
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
     yield

@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select, update
 
 from ..config import settings
-from ..deps import Access, Session, touch_activity
+from ..deps import Access, Session
 from ..models import Folder, Photo, Role
 from ..schemas import FolderCreate, FolderOut, FolderUpdate
 
@@ -51,7 +51,6 @@ async def create_folder(body: FolderCreate, access: Access, session: Session) ->
     await _ensure_unique_name(session, access.album.id, body.parent_id, name)
     folder = Folder(album_id=access.album.id, parent_id=body.parent_id, name=name, depth=depth)
     session.add(folder)
-    touch_activity(access.album)
     await session.commit()
     return folder
 
@@ -64,7 +63,6 @@ async def rename_folder(folder_id: str, body: FolderUpdate, access: Access, sess
     if name != folder.name:
         await _ensure_unique_name(session, access.album.id, folder.parent_id, name)
         folder.name = name
-    touch_activity(access.album)
     await session.commit()
     return folder
 
@@ -82,5 +80,4 @@ async def delete_folder(folder_id: str, access: Access, session: Session) -> Non
 
     await session.execute(update(Photo).where(Photo.folder_id.in_(subtree)).values(folder_id=folder.parent_id))
     await session.delete(folder)
-    touch_activity(access.album)
     await session.commit()

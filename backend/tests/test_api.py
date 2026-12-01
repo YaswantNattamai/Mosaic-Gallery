@@ -192,6 +192,36 @@ async def test_edit_and_merge_tags(env):
     assert r.json()["tags"] == ["goa"] and r.json()["title"] == "New"
 
 
+async def test_bulk_tags(env):
+    a, b = await env.login("a@x.com"), await env.login("b@x.com")
+    aid = (await env.album(a))["id"]
+    p1 = await env.upload(a, aid, b"1", tags=["beach", "old"])
+    p2 = await env.upload(a, aid, b"2", tags=["old"])
+    p3 = await env.upload(a, aid, b"3")
+    ids = [p1["id"], p2["id"]]
+
+    r = await env.client.post(f"/albums/{aid}/photos/bulk-tags", json={"photo_ids": ids, "add": ["Goa", "beach"], "remove": ["OLD"]}, headers=a)
+    assert r.status_code == 200 and r.json() == {"updated": 2}
+    get = lambda p: env.client.get(f"/albums/{aid}/photos/{p['id']}", headers=a)
+    assert (await get(p1)).json()["tags"] == ["beach", "goa"]
+    assert (await get(p2)).json()["tags"] == ["beach", "goa"]
+    assert (await get(p3)).json()["tags"] == []
+    # "old" is no longer used anywhere, so it disappears from the album's tag list
+    names = [t["name"] for t in (await env.client.get(f"/albums/{aid}/tags", headers=a)).json()]
+    assert names == ["beach", "goa"]
+
+    # nothing to change -> nothing updated
+    r = await env.client.post(f"/albums/{aid}/photos/bulk-tags", json={"photo_ids": ids, "add": ["goa"]}, headers=a)
+    assert r.json() == {"updated": 0}
+    # a photo from another album (or a bad id) -> all or nothing
+    r = await env.client.post(f"/albums/{aid}/photos/bulk-tags", json={"photo_ids": [*ids, "nope"], "add": ["x"]}, headers=a)
+    assert r.status_code == 404
+    assert (await get(p1)).json()["tags"] == ["beach", "goa"]
+    # non-members can't
+    r = await env.client.post(f"/albums/{aid}/photos/bulk-tags", json={"photo_ids": ids, "add": ["x"]}, headers=b)
+    assert r.status_code == 404
+
+
 async def test_invite_password_and_rate_limit(env):
     a, b = await env.login("a@x.com"), await env.login("b@x.com")
     aid = (await env.album(a))["id"]
@@ -237,3 +267,40 @@ async def test_photo_url_serves_file(env):
     p = await env.upload(a, aid, b"real-bytes")
     r = await env.client.get(p["url"])
     assert r.status_code == 200 and r.content == b"real-bytes"
+
+
+async def test_delete_account(env):
+    c, a = await env.login("c@x.com"), await env.login("a@x.com")
+    own = (await env.album(c))["id"]
+    other = (await env.album(a, name="A's album"))["id"]
+    await env.invite_and_join(a, other, c)
+    p_own = await env.upload(c, own, b"in-own-album")
+    p_other = await env.upload(c, other, b"in-other-album")
+
+    assert (await env.client.delete("/me", headers=c)).status_code == 204
+    assert (await env.client.get("/me", headers=c)).status_code == 401
+    assert (await env.client.get(f"/albums/{own}", headers=a)).status_code == 404
+    # their photo in someone else's album stays, with no uploader
+    r = await env.client.get(f"/albums/{other}/photos/{p_other['id']}", headers=a)
+    assert r.status_code == 200 and r.json()["uploader_id"] is None
+    members = (await env.client.get(f"/albums/{other}/members", headers=a)).json()
+    assert [m["user"]["email"] for m in members] == ["a@x.com"]
+    # the deleted album's file is gone from storage
+    assert (await env.client.get(p_own["url"])).status_code == 404
+
+
+async def test_album_list_counts_and_cover(env):
+    c, a = await env.login("c@x.com"), await env.login("a@x.com")
+    aid = (await env.album(c))["id"]
+    await env.invite_and_join(c, aid, a)
+    await env.upload(c, aid, b"first")
+    newest = await env.upload(c, aid, b"second")
+    await env.upload(a, aid, b"pending-one")
+    [album] = (await env.client.get("/albums", headers=c)).json()
+    assert album["photo_count"] == 2 and album["pending_count"] == 1
+    # the uploader doesn't see their own pending photo as something to review
+    [as_admin] = [x for x in (await env.client.get("/albums", headers=a)).json() if x["id"] == aid]
+    assert as_admin["pending_count"] == 0
+    assert album["cover_url"].split("?")[0] == newest["url"].split("?")[0]
+    assert [u.split("?")[0] for u in album["preview_urls"]] == [newest["url"].split("?")[0], album["preview_urls"][1].split("?")[0]]
+    assert len(album["preview_urls"]) == 2  # only approved photos; the pending one is excluded

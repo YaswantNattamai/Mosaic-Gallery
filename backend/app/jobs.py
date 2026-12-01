@@ -133,13 +133,13 @@ async def run_maintenance(session: AsyncSession, now: datetime | None = None) ->
         report.pending_warned += n
     await session.commit()
 
-    # 3. Free albums: deleted after a week with no activity.
+    # 3. Free albums: deleted 7 days after they were created.
     for album in list(await session.scalars(select(Album).where(Album.plan == Plan.FREE))):
-        deadline = album.last_activity_at + timedelta(days=settings.free_inactivity_days)
+        deadline = album.created_at + timedelta(days=settings.free_album_lifetime_days)
         await _expire_album(
             session, album, deadline, now, settings.free_warning_days,
-            reason=f"nobody has opened it for {settings.free_inactivity_days} days",
-            extra="Opening the album keeps it alive. Or upgrade to Premium to keep it for good.",
+            reason=f"free albums are kept for {settings.free_album_lifetime_days} days",
+            extra="Upgrade to Premium to keep it for good.",
             report=report,
         )
         await session.commit()

@@ -56,11 +56,15 @@ class AlbumOut(ORM):
     storage_limit_bytes: int
     storage_used_bytes: int
     ad_free: bool
-    last_activity_at: datetime
     paid_until: datetime | None
     created_at: datetime
+    expires_at: datetime  # free: 7 days after creation; premium: end of the paid period
     role: str
     member_count: int
+    photo_count: int
+    pending_count: int
+    cover_url: str | None
+    preview_urls: list[str]
 
 
 class MemberOut(BaseModel):
@@ -113,6 +117,23 @@ class PhotoUpdate(_TagsMixin):
     tags: list[str] | None = Field(default=None, max_length=50)
     folder_id: str | None = None
     move_to_root: bool = False  # folder_id=None is ambiguous, so moving to the root is explicit
+
+
+class BulkTags(BaseModel):
+    """Add and/or remove tags on many photos at once (multi-select in the album grid)."""
+
+    photo_ids: list[str] = Field(min_length=1, max_length=500)
+    add: list[str] = Field(default_factory=list, max_length=50)
+    remove: list[str] = Field(default_factory=list, max_length=50)
+
+    @field_validator("add", "remove")
+    @classmethod
+    def _norm(cls, v):
+        return normalize_tags(v)
+
+
+class BulkTagsResult(BaseModel):
+    updated: int
 
 
 class PhotoOut(BaseModel):

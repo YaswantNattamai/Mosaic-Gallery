@@ -4,9 +4,9 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import and_, func, or_, select
 
 from ..config import settings
-from ..deps import Access, CurrentUser, Session, touch_activity
+from ..deps import Access, CurrentUser, Session
 from ..models import Album, Folder, Photo, PhotoStatus, Plan, Role, Tag, photo_tags, utcnow
-from ..schemas import PhotoCreate, PhotoOut, PhotoPage, PhotoUpdate, UploadTicket
+from ..schemas import BulkTags, BulkTagsResult, PhotoCreate, PhotoOut, PhotoPage, PhotoUpdate, UploadTicket
 from ..services import delete_photo, get_or_create_tags, prune_unused_tags
 from ..storage import get_storage, photo_key
 from ..tags import normalize_tag
@@ -105,7 +105,6 @@ async def start_upload(body: PhotoCreate, access: Access, user: CurrentUser, ses
     session.add(photo)
     await session.flush()
     photo.storage_key = photo_key(album.id, photo.id)
-    touch_activity(album)
     await session.commit()
 
     return UploadTicket(
@@ -139,7 +138,6 @@ async def complete_upload(photo_id: str, access: Access, user: CurrentUser, sess
     photo.created_at = now  # "date uploaded" = when the upload finished
     photo.updated_at = now
     album.storage_used_bytes += photo.size_bytes
-    touch_activity(album)
     await session.commit()
     return photo_out(photo)
 
@@ -208,7 +206,6 @@ async def list_photos(
 
     total = await session.scalar(select(func.count()).select_from(Photo).where(*conds))
     rows = await session.scalars(select(Photo).where(*conds).order_by(*order_by).limit(limit).offset(offset))
-    touch_activity(album)
     await session.commit()
     return PhotoPage(items=[photo_out(p) for p in rows], total=total)
 
@@ -239,10 +236,36 @@ async def update_photo(photo_id: str, body: PhotoUpdate, access: Access, session
         photo.tags = await get_or_create_tags(session, album.id, body.tags)
         await prune_unused_tags(session, album.id)
     photo.updated_at = utcnow()
-    touch_activity(album)
     await session.commit()
     await session.refresh(photo, ["tags"])
     return photo_out(photo)
+
+
+@router.post("/photos/bulk-tags", response_model=BulkTagsResult)
+async def bulk_tags(body: BulkTags, access: Access, session: Session) -> BulkTagsResult:
+    """Creator and admins: add/remove tags on several photos in one go. All or nothing."""
+    access.require(Role.ADMIN)
+    album = access.album
+    ids = list(dict.fromkeys(body.photo_ids))
+    photos = list(await session.scalars(select(Photo).where(Photo.album_id == album.id, Photo.id.in_(ids))))
+    if len(photos) != len(ids):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Some photos aren't in this album anymore")
+    remove = set(body.remove)
+    adding = await get_or_create_tags(session, album.id, [t for t in body.add if t not in remove])
+    updated = 0
+    for photo in photos:
+        names = [t.name for t in photo.tags]
+        kept = [t for t in photo.tags if t.name not in remove]
+        new = kept + [t for t in adding if t.name not in names]
+        if len(new) > 50:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "A photo can have at most 50 tags")
+        if [t.name for t in new] != names:
+            photo.tags = new
+            photo.updated_at = utcnow()
+            updated += 1
+    await prune_unused_tags(session, album.id)
+    await session.commit()
+    return BulkTagsResult(updated=updated)
 
 
 @router.delete("/photos/{photo_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -251,7 +274,6 @@ async def remove_photo(photo_id: str, access: Access, session: Session) -> None:
     photo = await _get_photo(session, access.album.id, photo_id)
     await delete_photo(session, access.album, photo)
     await prune_unused_tags(session, access.album.id)
-    touch_activity(access.album)
     await session.commit()
 
 
@@ -284,7 +306,6 @@ async def approve_photo(photo_id: str, access: Access, user: CurrentUser, sessio
     photo = await _pending_for_review(session, access, user, photo_id)
     photo.status = PhotoStatus.APPROVED
     photo.approved_at = utcnow()
-    touch_activity(access.album)
     await session.commit()
     return photo_out(photo)
 
@@ -294,5 +315,4 @@ async def reject_photo(photo_id: str, access: Access, user: CurrentUser, session
     photo = await _pending_for_review(session, access, user, photo_id)
     await delete_photo(session, access.album, photo)
     await prune_unused_tags(session, access.album.id)
-    touch_activity(access.album)
     await session.commit()

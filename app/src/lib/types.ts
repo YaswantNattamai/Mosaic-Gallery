@@ -1,0 +1,56 @@
+// Mirrors backend/app/schemas.py.
+
+export type Role = "creator" | "admin" | "viewer";
+export type Plan = "free" | "premium";
+
+export type User = { id: string; email: string; name: string | null };
+
+export type Album = {
+  id: string;
+  name: string;
+  plan: Plan;
+  queue_enabled: boolean;
+  storage_limit_bytes: number;
+  storage_used_bytes: number;
+  ad_free: boolean;
+  paid_until: string | null;
+  created_at: string;
+  expires_at: string; // free: 7 days after creation; premium: end of the paid period
+  role: Role;
+  member_count: number;
+  photo_count: number;
+  pending_count: number;
+  cover_url: string | null;
+  preview_urls: string[]; // up to 3 newest photos, for collage covers
+};
+
+export type Folder = { id: string; parent_id: string | null; name: string; depth: number };
+
+export type Photo = {
+  id: string;
+  folder_id: string | null;
+  uploader_id: string | null;
+  status: "uploading" | "pending" | "approved";
+  content_type: string;
+  size_bytes: number;
+  width: number;
+  height: number;
+  title: string;
+  description: string;
+  tags: string[];
+  taken_at: string | null;
+  created_at: string;
+  updated_at: string;
+  url: string | null;
+};
+
+export type PhotoPage = { items: Photo[]; total: number };
+export type TagCount = { name: string; count: number };
+export type SortKey = "taken" | "uploaded" | "title" | "edited";
+
+export const SORT_LABELS: Record<SortKey, string> = {
+  taken: "Date taken",
+  uploaded: "Date uploaded",
+  title: "Title A–Z",
+  edited: "Recently edited",
+};

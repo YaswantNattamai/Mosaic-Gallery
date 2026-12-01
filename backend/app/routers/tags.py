@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import delete, func, insert, literal, select
 
-from ..deps import Access, Session, touch_activity
+from ..deps import Access, Session
 from ..models import Photo, PhotoStatus, Role, Tag, photo_tags
 from ..schemas import TagMerge, TagOut
 from ..tags import normalize_tag
@@ -68,7 +68,6 @@ async def merge_tags(body: TagMerge, access: Access, session: Session) -> TagOut
         )
         await session.execute(delete(Tag).where(Tag.id == source.id))  # cascades its photo_tags rows
 
-    touch_activity(access.album)
     await session.commit()
     n = await session.scalar(
         select(func.count())
