@@ -123,6 +123,10 @@ export default function Settings() {
                 <Txt v="small" color="text3">Version {Constants.expoConfig?.version ?? "1.0.0"}</Txt>
               </View>
             </View>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+              <Button title="Privacy policy" kind="line" small icon="shield-checkmark-outline" onPress={() => router.push("/privacy")} />
+              <Button title="Terms of use" kind="line" small icon="document-text-outline" onPress={() => router.push("/terms")} />
+            </View>
           </View>
         </Wrap>
       </ScrollView>

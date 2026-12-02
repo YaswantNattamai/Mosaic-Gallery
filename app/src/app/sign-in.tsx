@@ -83,7 +83,11 @@ export default function SignIn() {
                 />
                 <Button title="Send code" onPress={sendCode} loading={busy} block />
                 <Txt v="small" color="text3" style={{ textAlign: "center" }}>
-                  By continuing, you agree not to share anything illegal, sexually explicit, hateful or abusive. Accounts that do are suspended.
+                  By continuing, you agree to our{" "}
+                  <Txt v="small" color="accent" accessibilityRole="link" onPress={() => router.push("/terms")}>terms of use</Txt>
+                  {" "}and{" "}
+                  <Txt v="small" color="accent" accessibilityRole="link" onPress={() => router.push("/privacy")}>privacy policy</Txt>.
+                  {" "}Sharing anything illegal, sexually explicit, hateful or abusive gets an account suspended.
                 </Txt>
               </>
             ) : (

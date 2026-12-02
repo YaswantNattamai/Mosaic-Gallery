@@ -36,7 +36,6 @@ export function Sidebar({ onNavigate, inset }: { onNavigate?: () => void; inset?
       <View style={s.brand}><Wordmark size={21} /></View>
       <SidebarItem on={current === "online"} icon="images-outline" label="Online albums" href="/" onNavigate={onNavigate} />
       <SidebarItem on={current === "offline"} icon="phone-portrait-outline" label="Offline albums" href="/offline" onNavigate={onNavigate} />
-      <SidebarItem on={current === "settings"} icon="settings-outline" label="Settings" href="/settings" onNavigate={onNavigate} />
 
       <View style={s.foot}>
         {free && (
@@ -48,26 +47,38 @@ export function Sidebar({ onNavigate, inset }: { onNavigate?: () => void; inset?
             </View>
           </View>
         )}
-        {user ? (
-          <Pressable onPress={() => { router.navigate("/settings"); onNavigate?.(); }} style={s.account} accessibilityRole="link" accessibilityLabel="Account">
-            <Avatar name={user.name || user.email} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              {user.name ? <Txt v="smallStrong" numberOfLines={1}>{user.name}</Txt> : null}
-              <Txt v="small" color="text3" numberOfLines={1}>{user.email}</Txt>
-            </View>
+        {/* Account and Settings side by side at the bottom. */}
+        <View style={s.footRow}>
+          {user ? (
+            <Pressable onPress={() => { router.navigate("/settings"); onNavigate?.(); }} style={s.account} accessibilityRole="link" accessibilityLabel={`Account: ${user.name || user.email}`}>
+              <Avatar name={user.name || user.email} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                {user.name ? <Txt v="smallStrong" numberOfLines={1}>{user.name}</Txt> : null}
+                <Txt v="small" color="text3" numberOfLines={1}>{user.email}</Txt>
+              </View>
+            </Pressable>
+          ) : (
+            <Pressable onPress={() => { router.push("/sign-in"); onNavigate?.(); }} style={s.account} accessibilityRole="link">
+              <Icon name="log-in-outline" size={20} />
+              <Txt v="smallStrong">Sign in</Txt>
+            </Pressable>
+          )}
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="Settings"
+            accessibilityState={{ selected: current === "settings" }}
+            onPress={() => { router.navigate("/settings"); onNavigate?.(); }}
+            style={({ hovered, pressed }: { hovered?: boolean; pressed?: boolean }) => [s.gear, (current === "settings" || hovered || pressed) && { backgroundColor: c.surface2 }]}
+          >
+            <Icon name="settings-outline" size={20} color={current === "settings" ? c.text : c.text2} />
           </Pressable>
-        ) : (
-          <Pressable onPress={() => { router.push("/sign-in"); onNavigate?.(); }} style={s.account} accessibilityRole="link">
-            <Icon name="log-in-outline" size={20} />
-            <Txt v="smallStrong">Sign in</Txt>
-          </Pressable>
-        )}
+        </View>
       </View>
     </View>
   );
 }
 
-function SidebarItem({ on, icon, label, href, onNavigate }: { on: boolean; icon: IconName; label: string; href: "/" | "/offline" | "/settings"; onNavigate?: () => void }) {
+function SidebarItem({ on, icon, label, href, onNavigate }: { on: boolean; icon: IconName; label: string; href: "/" | "/offline"; onNavigate?: () => void }) {
   const { c } = useTheme();
   return (
     <Pressable
@@ -89,5 +100,7 @@ const s = StyleSheet.create({
   foot: { marginTop: "auto", gap: 14 },
   storage: { padding: space.md, borderRadius: radius.md, gap: 1 },
   meter: { height: 4, borderRadius: 2, overflow: "hidden", marginTop: 8 },
-  account: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 6, paddingVertical: 4 },
+  footRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  account: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 6, paddingVertical: 4 },
+  gear: { width: 40, height: 40, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
 });

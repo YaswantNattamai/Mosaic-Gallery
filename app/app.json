@@ -50,7 +50,20 @@
         }
       ],
       "expo-system-ui",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 120,
+          "resizeMode": "contain",
+          "backgroundColor": "#F8F7F4",
+          "dark": {
+            "image": "./assets/splash-icon-dark.png",
+            "backgroundColor": "#121110"
+          }
+        }
+      ]
     ],
     "scheme": "mosaic",
     "experiments": {

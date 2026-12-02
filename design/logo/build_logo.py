@@ -135,7 +135,9 @@ def build_pngs(assets: Path) -> None:
     _png(assets / "android-icon-foreground.png", 1024, 0.44, None, INK_D, ACCENT_D)
     _png(assets / "android-icon-background.png", 1024, 0.0, BG_D, BG_D, BG_D)
     _png(assets / "android-icon-monochrome.png", 1024, 0.44, None, "#FFFFFF", "#FFFFFF")  # themed icons (Android 13+)
-    _png(assets / "splash-icon.png", 1024, 0.9, None, INK_D, ACCENT_D)
+    # Splash (expo-splash-screen): dark tiles on the light background, light tiles on the dark one.
+    _png(assets / "splash-icon.png", 1024, 0.9, None, INK, ACCENT)
+    _png(assets / "splash-icon-dark.png", 1024, 0.9, None, INK_D, ACCENT_D)
     _png(assets / "favicon.png", 48, 0.62, BG_D, INK_D, ACCENT_D, rounded=0.225)
 
 
