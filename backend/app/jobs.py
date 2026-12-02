@@ -1,4 +1,4 @@
-"""Maintenance job: expiry warnings, deletions and cleanup (docs/SPEC.md, section 6).
+"""Maintenance job: expiry warnings, deletions and cleanup.
 
 Run it hourly from a scheduler (cron, Render/Railway cron job, etc.):
     python -m app.jobs

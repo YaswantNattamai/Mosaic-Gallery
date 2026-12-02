@@ -1,6 +1,6 @@
 /**
  * Privacy policy and terms of use, shown at /privacy and /terms (public: no sign-in needed).
- * Written from what the app and server actually do. Keep it in step with docs/SPEC.md: when what we
+ * Written from what the app and server actually do. Keep it in step with the product rules: when what we
  * collect or how long we keep it changes (e.g. ads, payments, a new provider), update this and LAST_UPDATED.
  *
  * TODO before launch: fill in CONTACT_EMAIL (and the provider names in "Who else handles your data").

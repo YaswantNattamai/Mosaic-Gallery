@@ -1,5 +1,5 @@
 /**
- * Reads .mosaic files (zip + mosaic.json, docs/SPEC.md section 5) and plain .zip files of photos.
+ * Reads .mosaic files (a zip with mosaic.json + photos/) and plain .zip files of photos.
  * Plain zips: their folders become album folders (max 3 levels), photos get no title/tags/description.
  */
 import { unzipSync } from "fflate";

@@ -1,6 +1,6 @@
 /**
  * Builds a .mosaic file ON THE USER'S DEVICE (browser or Android), so our server never zips or relays
- * photos: they come straight from storage (Cloudflare R2, free egress). Format: docs/SPEC.md section 5.
+ * photos: they come straight from storage (Cloudflare R2, free egress). Format: a zip with mosaic.json + photos/ (see mosaicFile.ts).
  */
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";

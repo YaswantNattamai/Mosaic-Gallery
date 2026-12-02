@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     smtp_username: str = ""
     smtp_password: str = ""
 
-    # Product rules (docs/SPEC.md)
+    # Product rules (plans, limits, lifetimes)
     max_photo_bytes: int = 25 * MB
     max_cover_bytes: int = 10 * MB  # uploaded album covers (not counted in album storage)
     max_thumb_bytes: int = 1 * MB  # grid thumbnails, made by the app on upload (not counted in album storage)
