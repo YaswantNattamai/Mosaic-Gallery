@@ -6,11 +6,44 @@ from sqlalchemy import func, or_, select
 from ..config import settings
 from ..deps import Access, CurrentUser, Session
 from ..models import Album, Membership, Photo, PhotoStatus, Plan, Role, utcnow
-from ..schemas import AlbumCreate, AlbumOut, AlbumUpdate, MemberOut, UserOut
+from ..schemas import AlbumCreate, AlbumOut, AlbumUpdate, MemberOut, MemberRoleChange, PlansOut, StorageChange, UserOut
 from ..services import delete_album, member_count
 from ..storage import get_storage
 
 router = APIRouter(prefix="/albums", tags=["albums"])
+plans_router = APIRouter(tags=["albums"])
+
+GB = 1024 * 1024 * 1024
+
+
+def premium_available() -> bool:
+    return settings.env == "dev" or settings.premium_without_payment
+
+
+def _require_premium_available() -> None:
+    if not premium_available():
+        # TODO: create/upgrade after a successful Razorpay payment instead.
+        raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, "Premium isn't available yet")
+
+
+def _storage_bytes(gb: int | None) -> int:
+    gb = settings.premium_storage_steps_gb[0] if gb is None else gb
+    if gb not in settings.premium_storage_steps_gb:
+        steps = ", ".join(f"{s} GB" for s in settings.premium_storage_steps_gb)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Pick one of: {steps}")
+    return gb * GB
+
+
+@plans_router.get("/plans", response_model=PlansOut)
+async def plans(user: CurrentUser) -> PlansOut:
+    return PlansOut(
+        premium_available=premium_available(),
+        storage_steps_gb=list(settings.premium_storage_steps_gb),
+        premium_period_days=settings.premium_period_days,
+        free_album_limit_bytes=settings.free_album_limit_bytes,
+        free_album_max_members=settings.free_album_max_members,
+        free_album_lifetime_days=settings.free_album_lifetime_days,
+    )
 
 
 async def _stats(session, album_ids: list[str], viewer_id: str) -> dict[str, dict]:
@@ -91,16 +124,14 @@ async def create_album(body: AlbumCreate, user: CurrentUser, session: Session) -
             storage_limit_bytes=settings.free_album_limit_bytes,
         )
     else:
-        if settings.env != "dev":
-            # TODO: create after a successful Razorpay payment instead.
-            raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, "Payments are not available yet")
+        _require_premium_available()
         album = Album(
             name=body.name.strip(),
             plan=Plan.PREMIUM,
             creator_id=user.id,
             queue_enabled=body.queue_enabled,
-            storage_limit_bytes=settings.dev_premium_limit_bytes,
-            paid_until=now + timedelta(days=30),
+            storage_limit_bytes=_storage_bytes(body.storage_gb),
+            paid_until=now + timedelta(days=settings.premium_period_days),
         )
     session.add(album)
     await session.flush()
@@ -142,6 +173,47 @@ async def update_album(body: AlbumUpdate, access: Access, session: Session) -> A
         if album.plan == Plan.FREE and not body.queue_enabled:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "The approval queue is always on for free albums")
         album.queue_enabled = body.queue_enabled
+    if body.ad_free is not None:
+        access.require(Role.CREATOR)
+        if album.plan != Plan.PREMIUM:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ad-free is a Premium option")
+        album.ad_free = body.ad_free
+    await session.commit()
+    return await _out_one(session, album, access.role, access.membership.user_id)
+
+
+@router.post("/{album_id}/storage", response_model=AlbumOut)
+async def change_storage(body: StorageChange, access: Access, session: Session) -> AlbumOut:
+    """Creator: pick a different storage size for a premium album."""
+    access.require(Role.CREATOR)
+    album = access.album
+    if album.plan != Plan.PREMIUM:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only Premium albums can change storage. Upgrade first.")
+    _require_premium_available()
+    new_limit = _storage_bytes(body.storage_gb)
+    if new_limit < album.storage_used_bytes:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"The photos in this album already use more than {body.storage_gb} GB. "
+            "Delete some first, or pick a bigger size.",
+        )
+    album.storage_limit_bytes = new_limit
+    await session.commit()
+    return await _out_one(session, album, access.role, access.membership.user_id)
+
+
+@router.post("/{album_id}/upgrade", response_model=AlbumOut)
+async def upgrade(body: StorageChange, access: Access, session: Session) -> AlbumOut:
+    """Creator: turn a free album into a Premium one, so it isn't deleted after 7 days."""
+    access.require(Role.CREATOR)
+    album = access.album
+    if album.plan == Plan.PREMIUM:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This album is already Premium")
+    _require_premium_available()
+    album.plan = Plan.PREMIUM
+    album.storage_limit_bytes = max(_storage_bytes(body.storage_gb), album.storage_limit_bytes)
+    album.paid_until = utcnow() + timedelta(days=settings.premium_period_days)
+    # the queue stays on; the creator can turn it off in album settings
     await session.commit()
     return await _out_one(session, album, access.role, access.membership.user_id)
 
@@ -159,6 +231,22 @@ async def list_members(access: Access, session: Session) -> list[MemberOut]:
         select(Membership).where(Membership.album_id == access.album.id).order_by(Membership.joined_at)
     )
     return [MemberOut(user=UserOut.model_validate(m.user), role=m.role, joined_at=m.joined_at) for m in rows]
+
+
+@router.patch("/{album_id}/members/{user_id}", response_model=MemberOut)
+async def change_member_role(user_id: str, body: MemberRoleChange, access: Access, session: Session) -> MemberOut:
+    """Creator only: make a viewer an admin, or an admin a viewer (Premium albums have viewers)."""
+    access.require(Role.CREATOR)
+    target = await session.get(Membership, (access.album.id, user_id))
+    if target is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not a member")
+    if target.role == Role.CREATOR:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "The creator's role can't change")
+    if body.role == Role.VIEWER and access.album.plan == Plan.FREE:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Free albums don't have viewers")
+    target.role = body.role
+    await session.commit()
+    return MemberOut(user=UserOut.model_validate(target.user), role=target.role, joined_at=target.joined_at)
 
 
 @router.delete("/{album_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)

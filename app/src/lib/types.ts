@@ -54,3 +54,29 @@ export const SORT_LABELS: Record<SortKey, string> = {
   title: "Title A–Z",
   edited: "Recently edited",
 };
+
+export type Member = { user: User; role: Role; joined_at: string };
+
+export type Invite = {
+  id: string;
+  token: string;
+  url: string; // shown as a QR code
+  role: "admin" | "viewer";
+  has_password: boolean;
+  expires_at: string | null;
+  max_uses: number | null;
+  uses: number;
+  revoked: boolean;
+};
+
+export type InvitePreview = { album_name: string; plan: Plan; role: "admin" | "viewer"; needs_password: boolean };
+
+/** GET /plans: what the create/upgrade screens can offer. */
+export type Plans = {
+  premium_available: boolean; // false on a deployed server until payments exist (unless switched on)
+  storage_steps_gb: number[];
+  premium_period_days: number;
+  free_album_limit_bytes: number;
+  free_album_max_members: number;
+  free_album_lifetime_days: number;
+};

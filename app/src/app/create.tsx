@@ -1,13 +1,15 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
 
 import { Field } from "../components/Field";
+import { StoragePicker } from "../components/StoragePicker";
 import { Button, Icon, IconButton, IconName, Screen, TopBar, Txt, Wrap } from "../components/ui";
 import { api } from "../lib/api";
 import { useRequireAuth } from "../lib/auth";
-import type { Album, Plan } from "../lib/types";
+import { canBuyHere } from "../lib/plans";
+import type { Album, Plan, Plans } from "../lib/types";
 import { useTheme } from "../theme/ThemeProvider";
 import { radius, space } from "../theme/tokens";
 
@@ -16,10 +18,8 @@ const ALL_PLANS: { value: Plan; icon: IconName; title: string; points: string[] 
   { value: "premium", icon: "diamond-outline", title: "Premium", points: ["Unlimited viewers", "Pay per GB of storage", "Optional approval queue", "Ad-free option"] },
 ];
 
-// Google Play: digital purchases inside the Android app must use Play Billing, and the app may not
-// point users to other ways to pay. So Premium is only offered on the web for now; premium albums
-// bought there still appear in the app.
-const PLANS = Platform.OS === "android" ? ALL_PLANS.filter((p) => p.value === "free") : ALL_PLANS;
+// Premium is only offered on the website (see lib/plans.ts: Google Play billing rules).
+const PLANS = canBuyHere ? ALL_PLANS : ALL_PLANS.filter((p) => p.value === "free");
 
 export default function Create() {
   useRequireAuth();
@@ -27,9 +27,17 @@ export default function Create() {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [plan, setPlan] = useState<Plan>("free");
+  const [storageGb, setStorageGb] = useState<number | null>(null);
+  const [queue, setQueue] = useState(false);
+  const plans = useQuery({ queryKey: ["plans"], queryFn: () => api<Plans>("GET", "/plans"), enabled: canBuyHere });
+  const premiumOff = plans.data ? !plans.data.premium_available : false;
+  const steps = plans.data?.storage_steps_gb ?? [];
+  const gb = storageGb ?? steps[0] ?? 5;
 
   const create = useMutation({
-    mutationFn: () => api<Album>("POST", "/albums", { body: { name: name.trim(), plan } }),
+    mutationFn: () => api<Album>("POST", "/albums", {
+      body: plan === "premium" ? { name: name.trim(), plan, storage_gb: gb, queue_enabled: queue } : { name: name.trim(), plan },
+    }),
     onSuccess: (album) => {
       qc.invalidateQueries({ queryKey: ["albums"] });
       router.replace({ pathname: "/album/[id]", params: { id: album.id } });
@@ -47,17 +55,19 @@ export default function Create() {
           <View style={{ gap: space.md }} accessibilityRole="radiogroup">
             {PLANS.map((p) => {
               const on = plan === p.value;
+              const off = p.value === "premium" && premiumOff;
               return (
                 <Pressable
                   key={p.value}
                   accessibilityRole="radio"
-                  accessibilityState={{ checked: on }}
+                  accessibilityState={{ checked: on, disabled: off }}
+                  disabled={off}
                   onPress={() => setPlan(p.value)}
-                  style={[s.plan, { borderColor: on ? c.ink : c.border, backgroundColor: c.surface }]}
+                  style={[s.plan, { borderColor: on ? c.ink : c.border, backgroundColor: c.surface }, off && { opacity: 0.5 }]}
                 >
                   <View style={s.planHead}>
                     <Icon name={p.icon} color={c.text} />
-                    <Txt v="bodyStrong" style={{ flex: 1 }}>{p.title}</Txt>
+                    <Txt v="bodyStrong" style={{ flex: 1 }}>{p.title}{off ? " · coming soon" : ""}</Txt>
                     <Icon name={on ? "radio-button-on" : "radio-button-off"} color={on ? c.ink : c.text3} />
                   </View>
                   {p.points.map((pt) => (
@@ -67,6 +77,22 @@ export default function Create() {
               );
             })}
           </View>
+          {plan === "premium" && steps.length > 0 && (
+            <View style={{ gap: space.lg }}>
+              <View style={{ gap: space.sm }}>
+                <Txt v="smallStrong" color="text2">Storage</Txt>
+                <StoragePicker steps={steps} value={gb} onChange={setStorageGb} />
+                <Txt v="small" color="text3">You can change it later in album settings. Payments aren&apos;t set up yet, so there&apos;s no charge for now.</Txt>
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: space.lg }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Txt v="bodyStrong">Approval queue</Txt>
+                  <Txt v="small" color="text2">Review admins&apos; photos before they appear. You can change this later.</Txt>
+                </View>
+                <Switch value={queue} onValueChange={setQueue} accessibilityLabel="Approval queue" trackColor={{ false: c.surface3, true: c.accent }} thumbColor="#fff" />
+              </View>
+            </View>
+          )}
           {create.isError ? <Txt v="small" color="danger">{create.error.message}</Txt> : null}
           <Button title="Create album" onPress={() => create.mutate()} loading={create.isPending} disabled={!name.trim()} block />
         </Wrap>

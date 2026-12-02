@@ -45,7 +45,11 @@ class Settings(BaseSettings):
     pending_photo_warning_day: int = 5
     stale_upload_hours: int = 24
     max_folder_depth: int = 3
-    dev_premium_limit_bytes: int = 5 * GB
+    premium_storage_steps_gb: tuple[int, ...] = (5, 10, 25, 50, 100)  # the sizes people can pick
+    premium_period_days: int = 30
+    # Until payments exist, premium albums can only be created/upgraded on a deployed server when this
+    # is switched on (e.g. for closed testers). Always allowed when env=dev.
+    premium_without_payment: bool = False
 
     otp_ttl_minutes: int = 10
     otp_max_attempts: int = 5

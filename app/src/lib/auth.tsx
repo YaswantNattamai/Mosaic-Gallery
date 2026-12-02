@@ -73,11 +73,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 }
 
 /** For screens that need an account: sends signed-out visitors to sign in. */
-export function useRequireAuth() {
+/** Sends signed-out visitors to sign in. `next`: where to come back to afterwards (e.g. an invite link). */
+export function useRequireAuth(next?: string) {
   const { ready, user } = useAuth();
   useEffect(() => {
-    if (ready && !user) router.replace("/sign-in");
-  }, [ready, user]);
+    if (ready && !user) router.replace(next ? { pathname: "/sign-in", params: { next } } : "/sign-in");
+  }, [ready, user, next]);
 }
 
 export function useAuth(): AuthValue {

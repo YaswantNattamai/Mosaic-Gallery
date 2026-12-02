@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { Href, router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 
@@ -10,6 +10,9 @@ import { space } from "../theme/tokens";
 
 export default function SignIn() {
   const { requestCode, verifyCode } = useAuth();
+  const { next } = useLocalSearchParams<{ next?: string }>();
+  // Only paths inside the app, never another site.
+  const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : null;
   const [step, setStep] = useState<"email" | "code">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -35,7 +38,9 @@ export default function SignIn() {
     setBusy(true); setError(null);
     try {
       await verifyCode(email, value);
-      if (router.canGoBack()) router.back(); else router.replace("/");
+      if (safeNext) router.replace(safeNext as Href);
+      else if (router.canGoBack()) router.back();
+      else router.replace("/");
     } catch (err) {
       setError((err as Error).message);
     } finally {

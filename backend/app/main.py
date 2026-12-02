@@ -30,6 +30,7 @@ app.add_middleware(
 
 for r in (auth, albums, folders, photos, tags, invites):
     app.include_router(r.router)
+app.include_router(albums.plans_router)
 if settings.storage_backend == "local":
     app.include_router(local_storage.router)
 

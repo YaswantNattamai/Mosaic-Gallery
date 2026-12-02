@@ -41,11 +41,32 @@ class AlbumCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     plan: Literal["free", "premium"]
     queue_enabled: bool = False  # premium only; free always has the queue on
+    storage_gb: int | None = None  # premium only: one of the storage steps (default: the smallest)
 
 
 class AlbumUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     queue_enabled: bool | None = None
+    ad_free: bool | None = None  # premium only, creator only (billing)
+
+
+class StorageChange(BaseModel):
+    storage_gb: int
+
+
+class PlansOut(BaseModel):
+    """What the create/upgrade screens offer."""
+
+    premium_available: bool
+    storage_steps_gb: list[int]
+    premium_period_days: int
+    free_album_limit_bytes: int
+    free_album_max_members: int
+    free_album_lifetime_days: int
+
+
+class MemberRoleChange(BaseModel):
+    role: Literal["admin", "viewer"]
 
 
 class AlbumOut(ORM):

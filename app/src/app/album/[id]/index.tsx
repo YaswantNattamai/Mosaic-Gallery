@@ -15,7 +15,7 @@ import { Viewer } from "../../../components/Viewer";
 import { useWide } from "../../../components/Cards";
 import { FolderPicker, folderTree } from "../../../components/FolderPicker";
 import { api } from "../../../lib/api";
-import { useAuth, useRequireAuth } from "../../../lib/auth";
+import { useRequireAuth } from "../../../lib/auth";
 import { confirm } from "../../../lib/confirm";
 import { formatBytes } from "../../../lib/format";
 import { Album, Folder, Photo, PhotoPage, SORT_LABELS, SortKey, TagCount, User } from "../../../lib/types";
@@ -29,7 +29,6 @@ export default function AlbumScreen() {
   useRequireAuth();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { c } = useTheme();
-  const { user } = useAuth();
   const wide = useWide();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
@@ -121,23 +120,12 @@ export default function AlbumScreen() {
         { label: "Import .mosaic or .zip", icon: "archive-outline", onPress: () => router.push({ pathname: "/album/[id]/import", params: { id } }) },
       ]
     : [];
-  const moreItems: MenuItem[] = !a ? [] : [...transferItems, ...((a.role === "creator"
-      ? [{
-          label: "Delete album", icon: "trash-outline", danger: true, onPress: async () => {
-            if (!(await confirm("Delete this album?", `"${a.name}" and all its photos will be deleted for everyone. This can't be undone.`, "Delete", true))) return;
-            await api("DELETE", `/albums/${id}`);
-            qc.invalidateQueries({ queryKey: ["albums"] });
-            router.replace("/");
-          },
-        }]
-      : [{
-          label: "Leave album", icon: "exit-outline", danger: true, onPress: async () => {
-            if (!(await confirm("Leave this album?", "You'll need a new invite to join again.", "Leave", true))) return;
-            await api("DELETE", `/albums/${id}/members/${user!.id}`);
-            qc.invalidateQueries({ queryKey: ["albums"] });
-            router.replace("/");
-          },
-        }]) as MenuItem[])];
+  // Delete / leave live in Album settings.
+  const moreItems: MenuItem[] = !a ? [] : [
+    { label: canEdit ? "Members and invites" : "Members", icon: "people-outline", onPress: () => router.push({ pathname: "/album/[id]/members", params: { id } }) },
+    { label: "Album settings", icon: "settings-outline", onPress: () => router.push({ pathname: "/album/[id]/settings", params: { id } }) },
+    ...transferItems,
+  ];
 
   return (
     <Screen>
@@ -321,14 +309,15 @@ function HeaderExtras({ albumId, album }: { albumId: string; album: Album }) {
   return (
     <View style={s.extras}>
       {list.length > 0 && (
-        <View style={{ flexDirection: "row", alignItems: "center" }} accessibilityLabel={`${list.length} members`}>
+        <Pressable style={{ flexDirection: "row", alignItems: "center" }} accessibilityRole="button" accessibilityLabel={`${list.length} members. Show members`}
+          onPress={() => router.push({ pathname: "/album/[id]/members", params: { id: albumId } })}>
           {list.slice(0, 4).map((m, i) => (
             <View key={m.user.id} style={{ marginLeft: i ? -7 : 0, borderRadius: 16, borderWidth: 2, borderColor: c.bg }}>
               <Avatar name={m.user.name || m.user.email} size={28} />
             </View>
           ))}
           {list.length > 4 && <Txt v="small" color="text2" style={{ marginLeft: 6 }}>+{list.length - 4}</Txt>}
-        </View>
+        </Pressable>
       )}
       <View style={{ width: 150 }}>
         <Txt v="small" color="text2" style={{ fontSize: 12.5 }}>{formatBytes(album.storage_used_bytes)} of {formatBytes(album.storage_limit_bytes)}</Txt>
