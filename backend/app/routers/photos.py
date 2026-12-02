@@ -8,7 +8,7 @@ from ..deps import Access, CurrentUser, Session
 from ..models import Album, Folder, Photo, PhotoStatus, Plan, Role, Tag, photo_tags, utcnow
 from ..schemas import BulkTags, BulkTagsResult, PhotoCreate, PhotoOut, PhotoPage, PhotoUpdate, UploadTicket
 from ..services import delete_photo, get_or_create_tags, prune_unused_tags
-from ..storage import get_storage, photo_key
+from ..storage import get_storage, photo_key, thumb_key
 from ..tags import normalize_tag
 
 router = APIRouter(prefix="/albums/{album_id}", tags=["photos"])
@@ -17,7 +17,9 @@ ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp", "image/heic", "image/h
 
 
 def photo_out(photo: Photo) -> PhotoOut:
-    url = get_storage().presign_get(photo.storage_key) if photo.status != PhotoStatus.UPLOADING else None
+    ready = photo.status != PhotoStatus.UPLOADING
+    url = get_storage().presign_get(photo.storage_key) if ready else None
+    thumb_url = get_storage().presign_get(photo.thumb_key) if ready and photo.thumb_key else None
     return PhotoOut(
         id=photo.id,
         folder_id=photo.folder_id,
@@ -34,6 +36,7 @@ def photo_out(photo: Photo) -> PhotoOut:
         created_at=photo.created_at,
         updated_at=photo.updated_at,
         url=url,
+        thumb_url=thumb_url,
     )
 
 
@@ -72,6 +75,8 @@ async def start_upload(body: PhotoCreate, access: Access, user: CurrentUser, ses
             status.HTTP_413_CONTENT_TOO_LARGE,
             f"Photos can be at most {settings.max_photo_bytes // (1024 * 1024)} MB",
         )
+    if body.thumb_size_bytes is not None and body.thumb_size_bytes > settings.max_thumb_bytes:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Thumbnail too large")
     await _check_folder(session, album.id, body.folder_id)
 
     duplicate = await session.scalar(select(Photo.id).where(Photo.album_id == album.id, Photo.sha256 == body.sha256))
@@ -111,6 +116,11 @@ async def start_upload(body: PhotoCreate, access: Access, user: CurrentUser, ses
         photo=photo_out(photo),
         upload_url=get_storage().presign_put(photo.storage_key, photo.content_type, photo.size_bytes),
         upload_headers={"Content-Type": photo.content_type},
+        thumb_upload_url=(
+            get_storage().presign_put(thumb_key(album.id, photo.id), "image/jpeg", body.thumb_size_bytes)
+            if body.thumb_size_bytes
+            else None
+        ),
     )
 
 
@@ -130,6 +140,14 @@ async def complete_upload(photo_id: str, access: Access, user: CurrentUser, sess
         await delete_photo(session, album, photo)
         await session.commit()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Uploaded file size does not match. Try again.")
+
+    # The thumbnail is optional: if the app couldn't make or upload one, the grid uses the original.
+    tkey = thumb_key(album.id, photo.id)
+    tsize = await get_storage().head(tkey)
+    if tsize is not None and tsize <= settings.max_thumb_bytes:
+        photo.thumb_key = tkey
+    elif tsize is not None:
+        await get_storage().delete(tkey)
 
     skips_queue = not album.queue_enabled or access.role == Role.CREATOR
     now = utcnow()

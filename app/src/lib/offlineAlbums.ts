@@ -29,6 +29,9 @@ function mergeFolderPaths(existing: string[][], more: string[][]): string[][] {
   return [...seen.values()].sort((a, b) => a.length - b.length || a.join("/").localeCompare(b.join("/")));
 }
 
+/** Is `p` the folder `prefix` or inside it? */
+const startsWith = (p: string[], prefix: string[]) => p.length >= prefix.length && prefix.every((part, i) => p[i] === part);
+
 /** Fill in fingerprints for photos saved before they were stored (older imports). */
 async function ensureHashes(album: OfflineAlbum): Promise<boolean> {
   let changed = false;
@@ -103,6 +106,100 @@ export const offline = {
 
   /** Merge a .mosaic/.zip INTO an existing offline album (duplicates skipped). */
   merge: (id: string, parsed: ParsedAlbum, onProgress?: (done: number) => void) => offline.addPhotos(id, parsed.photos, onProgress),
+
+  /** New (empty) folder inside `parent` ([] = top level). Max 3 levels; names are unique per level. */
+  async createFolder(albumId: string, parent: string[], name: string) {
+    const a = await backend.readAlbum(albumId);
+    if (!a) throw new Error("Album not found");
+    const n = name.trim();
+    if (!n) throw new Error("Give the folder a name");
+    if (parent.length >= MAX_FOLDER_DEPTH) throw new Error(`Folders can only be ${MAX_FOLDER_DEPTH} levels deep`);
+    const path = [...parent, n];
+    if (a.folderPaths.some((p) => p.join("/").toLowerCase() === path.join("/").toLowerCase())) throw new Error("A folder with this name already exists here");
+    a.folderPaths = mergeFolderPaths(a.folderPaths, [path]);
+    await backend.writeAlbum(a);
+    return path;
+  },
+
+  /** Rename the last part of `path`; subfolders and photos follow. */
+  async renameFolder(albumId: string, path: string[], name: string) {
+    const a = await backend.readAlbum(albumId);
+    if (!a) throw new Error("Album not found");
+    const n = name.trim();
+    if (!n) throw new Error("Give the folder a name");
+    const next = [...path.slice(0, -1), n];
+    if (next.join("/") === path.join("/")) return next;
+    if (a.folderPaths.some((p) => p.join("/").toLowerCase() === next.join("/").toLowerCase()) && next.join("/").toLowerCase() !== path.join("/").toLowerCase()) {
+      throw new Error("A folder with this name already exists here");
+    }
+    const swap = (p: string[]) => (startsWith(p, path) ? [...next, ...p.slice(path.length)] : p);
+    a.folderPaths = mergeFolderPaths([], a.folderPaths.map(swap));
+    for (const p of a.photos) p.folderPath = swap(p.folderPath);
+    await backend.writeAlbum(a);
+    return next;
+  },
+
+  /** Delete a folder and its subfolders. Photos inside are kept and move up to the parent folder. */
+  async deleteFolder(albumId: string, path: string[]) {
+    const a = await backend.readAlbum(albumId);
+    if (!a) throw new Error("Album not found");
+    const parent = path.slice(0, -1);
+    a.folderPaths = a.folderPaths.filter((p) => !startsWith(p, path));
+    for (const p of a.photos) if (startsWith(p.folderPath, path)) p.folderPath = parent;
+    await backend.writeAlbum(a);
+  },
+
+  /** Merge tag `source` into `target` on every photo (renames it if `target` isn't used yet). */
+  async mergeTag(albumId: string, source: string, target: string) {
+    const a = await backend.readAlbum(albumId);
+    if (!a) throw new Error("Album not found");
+    if (source === target) throw new Error("Source and target are the same tag");
+    for (const p of a.photos) {
+      if (!p.tags.includes(source)) continue;
+      p.tags = [...new Set(p.tags.map((t) => (t === source ? target : t)))];
+    }
+    await backend.writeAlbum(a);
+  },
+
+  /** Take a tag off every photo. The photos stay. */
+  async removeTag(albumId: string, tag: string) {
+    const a = await backend.readAlbum(albumId);
+    if (!a) throw new Error("Album not found");
+    for (const p of a.photos) p.tags = p.tags.filter((t) => t !== tag);
+    await backend.writeAlbum(a);
+  },
+
+  /** Cover: a photo from the album. */
+  async setCoverPhoto(albumId: string, photoId: string) {
+    const a = await backend.readAlbum(albumId);
+    if (!a) throw new Error("Album not found");
+    if (a.coverImageId) await backend.deletePhoto(albumId, a.coverImageId);
+    a.coverPhotoId = photoId;
+    delete a.coverImageId;
+    await backend.writeAlbum(a);
+  },
+
+  /** Cover: an image that isn't one of the album's photos. */
+  async setCoverImage(albumId: string, bytes: Uint8Array, mime: string) {
+    const a = await backend.readAlbum(albumId);
+    if (!a) throw new Error("Album not found");
+    const old = a.coverImageId;
+    a.coverImageId = `cover-${newId()}`;
+    await backend.putPhoto(albumId, a.coverImageId, bytes, mime);
+    delete a.coverPhotoId;
+    await backend.writeAlbum(a);
+    if (old) await backend.deletePhoto(albumId, old);
+  },
+
+  /** Back to the automatic cover (the newest photos). */
+  async clearCover(albumId: string) {
+    const a = await backend.readAlbum(albumId);
+    if (!a) return;
+    if (a.coverImageId) await backend.deletePhoto(albumId, a.coverImageId);
+    delete a.coverImageId;
+    delete a.coverPhotoId;
+    await backend.writeAlbum(a);
+  },
 
   /** "Edit details" on one photo. */
   async updatePhoto(albumId: string, photoId: string, d: { title: string; description: string; tags: string[] }) {

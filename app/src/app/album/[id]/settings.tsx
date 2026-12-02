@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { ReactNode, useState } from "react";
 import { ScrollView, StyleSheet, Switch, View } from "react-native";
 
+import { Collage } from "../../../components/Cards";
 import { Field } from "../../../components/Field";
 import { StoragePicker } from "../../../components/StoragePicker";
 import { Button, Icon, IconButton, IconName, Label, Screen, TopBar, Txt, Wrap } from "../../../components/ui";
@@ -10,7 +11,9 @@ import { api } from "../../../lib/api";
 import { useAuth, useRequireAuth } from "../../../lib/auth";
 import { confirm } from "../../../lib/confirm";
 import { formatBytes } from "../../../lib/format";
+import { fromGallery } from "../../../lib/pickPhotos";
 import { canBuyHere, GB } from "../../../lib/plans";
+import { uploadCover } from "../../../lib/upload";
 import type { Album, Plans } from "../../../lib/types";
 import { useTheme } from "../../../theme/ThemeProvider";
 import { radius, space } from "../../../theme/tokens";
@@ -41,6 +44,7 @@ export default function AlbumSettings() {
         {a && (
           <Wrap style={{ maxWidth: 640, gap: space.xxl, paddingTop: space.sm }}>
             {a.role !== "viewer" && <NameSection key={a.name} album={a} onSaved={refresh} />}
+            {a.role !== "viewer" && <CoverSection album={a} onChanged={refresh} />}
             <PlanSection album={a} plans={plans.data} onChanged={refresh} />
             {a.role !== "viewer" && <QueueSection album={a} onChanged={refresh} />}
             {a.plan === "premium" && a.role === "creator" && canBuyHere && <AdFreeSection album={a} onChanged={refresh} />}
@@ -98,6 +102,35 @@ function NameSection({ album, onSaved }: { album: Album; onSaved: (a: Album) => 
         <Button title="Save" disabled={!changed || save.isPending} loading={save.isPending} onPress={() => save.mutate()} style={{ height: 48 }} />
       </View>
       {save.isError && <Txt v="small" color="danger">{save.error.message}</Txt>}
+    </Section>
+  );
+}
+
+function CoverSection({ album: a, onChanged }: { album: Album; onChanged: (a: Album) => void }) {
+  const choose = useMutation({
+    mutationFn: async () => {
+      const [asset] = await fromGallery(1);
+      return asset ? uploadCover(a.id, asset) : null;
+    },
+    onSuccess: (x) => { if (x) onChanged(x); },
+  });
+  const reset = useMutation({ mutationFn: () => api<Album>("DELETE", `/albums/${a.id}/cover`), onSuccess: onChanged });
+  const what = a.cover_kind === "image" ? "An image you chose." : a.cover_kind === "photo" ? "A photo from the album." : "The newest photos in the album.";
+  return (
+    <Section title="Cover" icon="image-outline">
+      <View style={{ flexDirection: "row", gap: space.lg, alignItems: "center", flexWrap: "wrap" }}>
+        <View style={{ width: 180 }}><Collage urls={a.preview_urls} name={a.name} /></View>
+        <View style={{ flex: 1, minWidth: 200, gap: space.sm }}>
+          <Txt v="small" color="text2">{what} You can also open any photo and choose “Set as album cover”.</Txt>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+            <Button title="Choose image" icon="image-outline" small loading={choose.isPending} disabled={choose.isPending || reset.isPending} onPress={() => choose.mutate()} />
+            {a.cover_kind !== "auto" && (
+              <Button title="Use newest photos" kind="line" small loading={reset.isPending} disabled={choose.isPending || reset.isPending} onPress={() => reset.mutate()} />
+            )}
+          </View>
+          {(choose.isError || reset.isError) && <Txt v="small" color="danger">{(choose.error ?? reset.error)!.message}</Txt>}
+        </View>
+      </View>
     </Section>
   );
 }

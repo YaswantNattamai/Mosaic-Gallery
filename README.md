@@ -62,6 +62,17 @@ cd backend
 2. The app uploads the file directly to storage (R2) using the signed URL it got back. Photo data never passes through the API server.
 3. The app calls `.../complete`. The server checks the stored size, then puts the photo in the queue or approves it straight away.
 
+The app also makes a 600 px thumbnail on the device and uploads it next to the original (the ticket carries a second signed URL). The grid uses it; nothing is resized on the server.
+
+## Reports and moderation
+Members can report a photo or a person. Reports are emailed to `MOSAIC_REPORTS_EMAIL`. To act on them, from `backend/`:
+```bash
+python -m scripts.moderate list                 # open reports
+python -m scripts.moderate delete-photo <photo-id>
+python -m scripts.moderate ban <email>          # signs them out everywhere, no new sign-in codes
+python -m scripts.moderate close <report-id>
+```
+
 ## Background job
 Run `python -m app.jobs` hourly. It handles:
 - expiry warning emails

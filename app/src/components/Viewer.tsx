@@ -95,7 +95,8 @@ function ViewerBody({ photos, index, onClose, onTag, actions }: Props & { index:
             initialNumToRender={1}
             renderItem={({ item }) => (
               <Pressable onPress={() => setChrome((v) => !v)} style={{ width, height }} accessibilityLabel={item.title || "Photo"}>
-                <Image source={item.url ? { uri: item.url, cacheKey: `photo-${item.id}` } : null} style={{ width, height }} contentFit="contain" transition={150} />
+                <Image source={item.url ? { uri: item.url, cacheKey: `photo-${item.id}` } : null} style={{ width, height }} contentFit="contain" transition={150}
+                  placeholder={item.thumb_url ? { uri: item.thumb_url, cacheKey: `thumb-${item.id}` } : undefined} placeholderContentFit="contain" />
               </Pressable>
             )}
           />

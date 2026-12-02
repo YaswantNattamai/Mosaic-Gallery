@@ -7,16 +7,19 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BulkTagSheet } from "../../../components/BulkTagSheet";
 import { EditDetailsSheet } from "../../../components/EditDetailsSheet";
 import { Masonry } from "../../../components/Masonry";
+import { ReportSheet, ReportTarget } from "../../../components/ReportSheet";
 import { SelectionBar } from "../../../components/SelectionBar";
 import { Menu, MenuItem } from "../../../components/Menu";
 import { Sheet } from "../../../components/Sheet";
 import { Avatar, Button, Chip, Dot, Empty, Icon, IconButton, Label, Screen, Segmented, TopBar, Txt, Wrap } from "../../../components/ui";
 import { Viewer } from "../../../components/Viewer";
 import { useWide } from "../../../components/Cards";
+import { FolderNameRequest, FolderNameSheet } from "../../../components/FolderNameSheet";
 import { FolderPicker, folderTree } from "../../../components/FolderPicker";
 import { api } from "../../../lib/api";
-import { useRequireAuth } from "../../../lib/auth";
+import { useAuth, useRequireAuth } from "../../../lib/auth";
 import { confirm } from "../../../lib/confirm";
+import { downloadPhoto } from "../../../lib/downloadPhoto";
 import { formatBytes } from "../../../lib/format";
 import { Album, Folder, Photo, PhotoPage, SORT_LABELS, SortKey, TagCount, User } from "../../../lib/types";
 import { useTheme } from "../../../theme/ThemeProvider";
@@ -27,7 +30,7 @@ type Mode = "all" | "any";
 
 export default function AlbumScreen() {
   useRequireAuth();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, tag: tagParam } = useLocalSearchParams<{ id: string; tag?: string }>();
   const { c } = useTheme();
   const wide = useWide();
   const insets = useSafeAreaInsets();
@@ -42,7 +45,15 @@ export default function AlbumScreen() {
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [sheet, setSheet] = useState<null | "filter" | "sort" | "more">(null);
   const [movingPhoto, setMovingPhoto] = useState<Photo | null>(null);
+  // Arriving with ?tag= (e.g. "Review these photos" after merging tags): show just that tag.
+  const [seenTagParam, setSeenTagParam] = useState<string | undefined>(undefined);
+  if (tagParam !== seenTagParam) {
+    setSeenTagParam(tagParam);
+    if (tagParam) { setTags([tagParam]); setMode("all"); setFolderId(null); setQInput(""); }
+  }
   const [editing, setEditing] = useState<Photo | null>(null);
+  const [reporting, setReporting] = useState<ReportTarget | null>(null);
+  const { user } = useAuth();
   const [selected, setSelected] = useState<Set<string> | null>(null); // null = not selecting
   const [bulkOpen, setBulkOpen] = useState(false);
 
@@ -96,6 +107,28 @@ export default function AlbumScreen() {
   for (let f = current; f; f = allFolders.find((x) => x.id === f!.parent_id) ?? null) trail.unshift(f);
   const children = allFolders.filter((f) => f.parent_id === folderId);
 
+  // Folder management (creator and admins). New folders go inside the folder you're looking at.
+  const [folderAsk, setFolderAsk] = useState<FolderNameRequest | null>(null);
+  const canAddFolder = canEdit && (current?.depth ?? 0) < 3;
+  const newFolder = () => setFolderAsk({ mode: "create", parentLabel: current?.name ?? null, initial: "" });
+  const submitFolder = async (name: string) => {
+    if (folderAsk?.mode === "rename" && current) {
+      await api("PATCH", `/albums/${id}/folders/${current.id}`, { body: { name } });
+    } else {
+      const f = await api<Folder>("POST", `/albums/${id}/folders`, { body: { name, parent_id: folderId } });
+      setFolderId(f.id);
+    }
+    qc.invalidateQueries({ queryKey: ["folders", id] });
+  };
+  const deleteFolder = async () => {
+    if (!current) return;
+    const where = trail.length > 1 ? `“${trail[trail.length - 2]!.name}”` : "the top of the album";
+    if (!(await confirm(`Delete “${current.name}”?`, `The folder and any folders inside it are deleted. Photos in them are kept and moved to ${where}.`, "Delete folder", true))) return;
+    await api("DELETE", `/albums/${id}/folders/${current.id}`);
+    setFolderId(current.parent_id);
+    refreshAll();
+  };
+
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
     if (layoutMeasurement.height + contentOffset.y > contentSize.height - 800 && photos.hasNextPage && !photos.isFetchingNextPage) {
@@ -116,12 +149,21 @@ export default function AlbumScreen() {
   const transferItems: MenuItem[] = canEdit
     ? [
         ...(items.length > 0 ? [{ label: "Select photos to tag", icon: "checkmark-circle-outline" as const, onPress: () => setSelected(new Set<string>()) }] : []),
+        { label: "Manage tags", icon: "pricetags-outline", onPress: () => router.push({ pathname: "/album/[id]/tags", params: { id } }) },
         { label: "Download .mosaic", icon: "download-outline", onPress: () => router.push({ pathname: "/album/[id]/export", params: { id } }) },
         { label: "Import .mosaic or .zip", icon: "archive-outline", onPress: () => router.push({ pathname: "/album/[id]/import", params: { id } }) },
       ]
     : [];
   // Delete / leave live in Album settings.
+  const folderItems: MenuItem[] = !canEdit ? [] : [
+    ...(canAddFolder ? [{ label: current ? `New folder in “${current.name}”` : "New folder", icon: "folder-outline" as const, onPress: newFolder }] : []),
+    ...(current ? [
+      { label: `Rename “${current.name}”`, icon: "pencil-outline" as const, onPress: () => setFolderAsk({ mode: "rename", parentLabel: null, initial: current.name }) },
+      { label: `Delete “${current.name}”`, icon: "trash-outline" as const, danger: true, onPress: deleteFolder },
+    ] : []),
+  ];
   const moreItems: MenuItem[] = !a ? [] : [
+    ...folderItems,
     { label: canEdit ? "Members and invites" : "Members", icon: "people-outline", onPress: () => router.push({ pathname: "/album/[id]/members", params: { id } }) },
     { label: "Album settings", icon: "settings-outline", onPress: () => router.push({ pathname: "/album/[id]/settings", params: { id } }) },
     ...transferItems,
@@ -152,7 +194,7 @@ export default function AlbumScreen() {
       >
         <Wrap wide>
           <View style={wide ? s.columns : undefined}>
-          {wide && <FolderTree folders={allFolders} current={folderId} total={a?.photo_count ?? 0} onSelect={setFolderId} />}
+          {wide && <FolderTree folders={allFolders} current={folderId} total={a?.photo_count ?? 0} onSelect={setFolderId} onNew={canAddFolder ? newFolder : undefined} newLabel={current ? `New folder in “${current.name}”` : "New folder"} />}
           <View style={wide ? { flex: 1, minWidth: 0 } : undefined}>
           {a && canEdit && a.pending_count > 0 && (
             <Pressable accessibilityRole="link" onPress={() => router.push({ pathname: "/album/[id]/queue", params: { id } })} style={[s.notice, { backgroundColor: c.accentSoft }]}>
@@ -179,10 +221,11 @@ export default function AlbumScreen() {
             </View>
           )}
 
-          {!wide && (children.length > 0 || folderId === null) && allFolders.length > 0 && (
+          {!wide && (children.length > 0 || folderId === null || canAddFolder) && (allFolders.length > 0 || canEdit) && (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: 2 }}>
               {folderId === null && <Chip label="All photos" on />}
               {children.map((f) => <Chip key={f.id} label={f.name} icon="folder-outline" onPress={() => setFolderId(f.id)} />)}
+              {canAddFolder && <Chip label="New folder" icon="add" onPress={newFolder} />}
             </ScrollView>
           )}
 
@@ -249,15 +292,27 @@ export default function AlbumScreen() {
         index={viewerIndex}
         onClose={() => setViewerIndex(null)}
         onTag={(t) => { setViewerIndex(null); setTags([t]); setMode("all"); }}
-        actions={canEdit ? (p) => [{
+        actions={(p) => [{
+          label: "Download photo", icon: "download-outline",
+          onPress: () => { downloadPhoto(p).catch((e) => confirm("Couldn't download the photo", (e as Error).message)); },
+        }, ...(!canEdit ? [] : [{
           label: "Edit details", icon: "create-outline", onPress: () => setEditing(p),
-        }, {
+        }, ...(a?.cover_photo_id === p.id ? [] : [{
+          label: "Set as album cover", icon: "image-outline", onPress: async () => {
+            try {
+              qc.setQueryData(["album", id], await api<Album>("PUT", `/albums/${id}/cover`, { body: { photo_id: p.id } }));
+              qc.invalidateQueries({ queryKey: ["albums"] });
+            } catch (e) { await confirm("Couldn't set the cover", (e as Error).message); }
+          },
+        }]), {
           label: "Move to folder", icon: "folder-open-outline", onPress: () => setMovingPhoto(p),
         }, {
           label: "Delete photo", icon: "trash-outline", danger: true, onPress: async () => {
             if (await confirm("Delete this photo?", "It will be removed for everyone in the album.", "Delete", true)) deletePhoto.mutate(p);
           },
-        }] : undefined}
+        }]) as MenuItem[], ...(p.uploader_id && p.uploader_id === user?.id ? [] : [{
+          label: "Report photo", icon: "flag-outline" as const, onPress: () => setReporting({ albumId: id, photoId: p.id, label: p.title || "this photo" }),
+        }])]}
       />
 
       <FilterSheet key={sheet === "filter" ? "open" : "closed"} albumId={id} open={sheet === "filter"} onClose={() => setSheet(null)} tags={tags} mode={mode}
@@ -265,6 +320,7 @@ export default function AlbumScreen() {
       <Menu open={sheet === "sort"} onClose={() => setSheet(null)} title="Sort by"
         items={(Object.keys(SORT_LABELS) as SortKey[]).map((k) => ({ label: SORT_LABELS[k], checked: k === sort, onPress: () => setSort(k) }))} />
       <Menu open={sheet === "more"} onClose={() => setSheet(null)} items={moreItems} />
+      <ReportSheet target={reporting} onClose={() => setReporting(null)} />
       <EditDetailsSheet photo={editing} known={knownTags} onClose={() => setEditing(null)}
         onSave={async (d) => { await api<Photo>("PATCH", `/albums/${id}/photos/${editing!.id}`, { body: d }); refreshAll(); }} />
       <BulkTagSheet open={bulkOpen} onClose={() => setBulkOpen(false)} known={knownTags}
@@ -274,13 +330,16 @@ export default function AlbumScreen() {
           setSelected(null);
           refreshAll();
         }} />
+      <FolderNameSheet request={folderAsk} onSubmit={submitFolder} onClose={() => setFolderAsk(null)} />
       <FolderPicker albumId={id} photo={movingPhoto} onClose={() => setMovingPhoto(null)} />
     </Screen>
   );
 }
 
 /** Laptop: folders as a tree in a left column (replaces the chips). */
-function FolderTree({ folders, current, total, onSelect }: { folders: Folder[]; current: string | null; total: number; onSelect: (id: string | null) => void }) {
+function FolderTree({ folders, current, total, onSelect, onNew, newLabel }: {
+  folders: Folder[]; current: string | null; total: number; onSelect: (id: string | null) => void; onNew?: () => void; newLabel: string;
+}) {
   const { c } = useTheme();
   const row = (key: string, label: string, on: boolean, depth: number, icon: "images-outline" | "folder-outline" | "folder-open-outline", onPress: () => void, count?: number) => (
     <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={onPress}
@@ -296,6 +355,13 @@ function FolderTree({ folders, current, total, onSelect }: { folders: Folder[]; 
       {row("all", "All photos", current === null, 0, "images-outline", () => onSelect(null), total)}
       {folderTree(folders).map((f) => row(f.id, f.name, current === f.id, f.depth - 1, current === f.id ? "folder-open-outline" : "folder-outline", () => onSelect(f.id)))}
       {folders.length === 0 && <Txt v="small" color="text3" style={{ paddingHorizontal: 10, marginTop: 4 }}>No folders yet</Txt>}
+      {onNew && (
+        <Pressable accessibilityRole="button" onPress={onNew}
+          style={({ hovered }: { hovered?: boolean }) => [s.treeItem, { paddingLeft: 10, marginTop: 6 }, hovered && { backgroundColor: c.surface2 }]}>
+          <Icon name="add" size={18} color={c.text2} />
+          <Txt v="small" color="text2" numberOfLines={1} style={{ flex: 1, fontSize: 14 }}>{newLabel}</Txt>
+        </Pressable>
+      )}
     </View>
   );
 }

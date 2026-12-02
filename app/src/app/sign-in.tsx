@@ -82,6 +82,9 @@ export default function SignIn() {
                   error={error}
                 />
                 <Button title="Send code" onPress={sendCode} loading={busy} block />
+                <Txt v="small" color="text3" style={{ textAlign: "center" }}>
+                  By continuing, you agree not to share anything illegal, sexually explicit, hateful or abusive. Accounts that do are suspended.
+                </Txt>
               </>
             ) : (
               <>

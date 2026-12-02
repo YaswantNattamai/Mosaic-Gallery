@@ -6,9 +6,22 @@ from sqlalchemy import func, or_, select
 from ..config import settings
 from ..deps import Access, CurrentUser, Session
 from ..models import Album, Membership, Photo, PhotoStatus, Plan, Role, utcnow
-from ..schemas import AlbumCreate, AlbumOut, AlbumUpdate, MemberOut, MemberRoleChange, PlansOut, StorageChange, UserOut
+from ..schemas import (
+    AlbumCreate,
+    AlbumOut,
+    AlbumUpdate,
+    CoverSet,
+    CoverUploadStart,
+    CoverUploadTicket,
+    MemberOut,
+    MemberRoleChange,
+    PlansOut,
+    StorageChange,
+    UserOut,
+)
 from ..services import delete_album, member_count
-from ..storage import get_storage
+from ..security import new_token
+from ..storage import cover_key, get_storage
 
 router = APIRouter(prefix="/albums", tags=["albums"])
 plans_router = APIRouter(tags=["albums"])
@@ -68,7 +81,7 @@ async def _stats(session, album_ids: list[str], viewer_id: str) -> dict[str, dic
     for aid, n in pending:
         stats[aid]["pending_count"] = n
     newest = (
-        select(Photo.album_id, Photo.storage_key, func.row_number().over(
+        select(Photo.album_id, func.coalesce(Photo.thumb_key, Photo.storage_key).label("storage_key"), func.row_number().over(
             partition_by=Photo.album_id, order_by=(Photo.created_at.desc(), Photo.id.desc())).label("rn"))
         .where(Photo.album_id.in_(album_ids), Photo.status == PhotoStatus.APPROVED)
         .subquery()
@@ -81,14 +94,39 @@ async def _stats(session, album_ids: list[str], viewer_id: str) -> dict[str, dic
     return stats
 
 
+async def _cover_keys(session, albums: list[Album]) -> dict[str, tuple[str, str]]:
+    """album id -> (kind, storage key) for albums with a chosen cover photo or an uploaded cover image."""
+    out = {a.id: ("image", a.cover_key) for a in albums if a.cover_key}
+    wanted = {a.cover_photo_id: a.id for a in albums if a.cover_photo_id and not a.cover_key}
+    if wanted:
+        rows = await session.execute(
+            select(Photo.id, Photo.album_id, func.coalesce(Photo.thumb_key, Photo.storage_key)).where(
+                Photo.id.in_(wanted), Photo.status == PhotoStatus.APPROVED
+            )
+        )
+        for pid, aid, key in rows:
+            if wanted[pid] == aid:  # still in this album and approved
+                out[aid] = ("photo", key)
+    return out
+
+
 def expires_at(album: Album):
     if album.plan == Plan.FREE:
         return album.created_at + timedelta(days=settings.free_album_lifetime_days)
     return album.paid_until
 
 
-def _out(album: Album, role: str, members: int, stats: dict) -> AlbumOut:
+def _out(album: Album, role: str, members: int, stats: dict, cover: tuple[str, str] | None = None) -> AlbumOut:
     columns = {c.key: getattr(album, c.key) for c in Album.__table__.columns}
+    storage = get_storage()
+    if cover:  # a chosen cover is shown on its own, not as a collage
+        kind, key = cover
+        cover_url = storage.presign_get(key)
+        previews = [cover_url]
+    else:
+        kind = "auto"
+        previews = [storage.presign_get(k) for k in stats["preview_keys"]]  # up to 3, for collage covers
+        cover_url = previews[0] if previews else None
     return AlbumOut.model_validate({
         **columns,
         "role": role,
@@ -97,14 +135,17 @@ def _out(album: Album, role: str, members: int, stats: dict) -> AlbumOut:
         "photo_count": stats["photo_count"],
         # viewers can't act on the queue, so they don't see its size
         "pending_count": stats["pending_count"] if role != Role.VIEWER else 0,
-        "cover_url": get_storage().presign_get(stats["preview_keys"][0]) if stats["preview_keys"] else None,
-        "preview_urls": [get_storage().presign_get(k) for k in stats["preview_keys"]],  # up to 3, for collage covers
+        "cover_url": cover_url,
+        "preview_urls": previews,
+        "cover_kind": kind,
+        "cover_photo_id": album.cover_photo_id if kind == "photo" else None,
     })
 
 
 async def _out_one(session, album: Album, role: str, viewer_id: str) -> AlbumOut:
     stats = (await _stats(session, [album.id], viewer_id))[album.id]
-    return _out(album, role, await member_count(session, album.id), stats)
+    covers = await _cover_keys(session, [album])
+    return _out(album, role, await member_count(session, album.id), stats, covers.get(album.id))
 
 
 @router.post("", response_model=AlbumOut, status_code=status.HTTP_201_CREATED)
@@ -154,7 +195,8 @@ async def list_albums(user: CurrentUser, session: Session) -> list[AlbumOut]:
     )
     rows = rows.all()
     stats = await _stats(session, [a.id for a, _, _ in rows], user.id)
-    return [_out(album, role, n, stats[album.id]) for album, role, n in rows]
+    covers = await _cover_keys(session, [a for a, _, _ in rows])
+    return [_out(album, role, n, stats[album.id], covers.get(album.id)) for album, role, n in rows]
 
 
 @router.get("/{album_id}", response_model=AlbumOut)
@@ -178,6 +220,69 @@ async def update_album(body: AlbumUpdate, access: Access, session: Session) -> A
         if album.plan != Plan.PREMIUM:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ad-free is a Premium option")
         album.ad_free = body.ad_free
+    await session.commit()
+    return await _out_one(session, album, access.role, access.membership.user_id)
+
+
+COVER_TYPES = {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"}
+
+
+@router.post("/{album_id}/cover/upload", response_model=CoverUploadTicket)
+async def start_cover_upload(body: CoverUploadStart, access: Access) -> CoverUploadTicket:
+    """Creator/admins: get a signed URL to upload a cover image straight to storage, then call PUT .../cover."""
+    access.require(Role.ADMIN)
+    if body.content_type not in COVER_TYPES:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "The cover has to be a photo")
+    if body.size_bytes > settings.max_cover_bytes:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE, f"Covers can be at most {settings.max_cover_bytes // (1024 * 1024)} MB"
+        )
+    token = new_token()[:43]
+    key = cover_key(access.album.id, token)
+    return CoverUploadTicket(
+        token=token,
+        upload_url=get_storage().presign_put(key, body.content_type, body.size_bytes),
+        upload_headers={"Content-Type": body.content_type},
+    )
+
+
+@router.put("/{album_id}/cover", response_model=AlbumOut)
+async def set_cover(body: CoverSet, access: Access, session: Session) -> AlbumOut:
+    """Creator/admins: use a photo from the album, or a finished cover upload, as the album cover."""
+    access.require(Role.ADMIN)
+    album = access.album
+    if (body.photo_id is None) == (body.upload_token is None):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Give either photo_id or upload_token")
+    storage = get_storage()
+    old_key = album.cover_key
+    if body.photo_id:
+        photo = await session.get(Photo, body.photo_id)
+        if photo is None or photo.album_id != album.id or photo.status != PhotoStatus.APPROVED:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Photo not found")
+        album.cover_photo_id, album.cover_key = photo.id, None
+    else:
+        key = cover_key(album.id, body.upload_token)
+        size = await storage.head(key)
+        if size is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Upload not found. Upload the image first.")
+        if size > settings.max_cover_bytes:
+            await storage.delete(key)
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "That image is too big for a cover")
+        album.cover_key, album.cover_photo_id = key, None
+    if old_key and old_key != album.cover_key:
+        await storage.delete(old_key)
+    await session.commit()
+    return await _out_one(session, album, access.role, access.membership.user_id)
+
+
+@router.delete("/{album_id}/cover", response_model=AlbumOut)
+async def clear_cover(access: Access, session: Session) -> AlbumOut:
+    """Back to the automatic cover (the newest photos)."""
+    access.require(Role.ADMIN)
+    album = access.album
+    if album.cover_key:
+        await get_storage().delete(album.cover_key)
+    album.cover_key, album.cover_photo_id = None, None
     await session.commit()
     return await _out_one(session, album, access.role, access.membership.user_id)
 

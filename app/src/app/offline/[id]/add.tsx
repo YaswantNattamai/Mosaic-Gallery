@@ -21,13 +21,16 @@ type Item = { asset: ImagePicker.ImagePickerAsset; title: string };
 
 /** Add photos from the gallery to an offline album. Saved on this phone / in this browser only. */
 export default function AddOfflinePhotos() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, folder: folderParam } = useLocalSearchParams<{ id: string; folder?: string }>();
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const [album, setAlbum] = useState<OfflineAlbum | null>(null);
   const [items, setItems] = useState<Item[]>([]);
-  const [folder, setFolder] = useState<string[] | null>(null); // null = no folder
+  // null = no folder. Opened from inside a folder: that folder is picked already.
+  const [folder, setFolder] = useState<string[] | null>(() => {
+    try { const p = folderParam ? JSON.parse(folderParam) : null; return Array.isArray(p) && p.length ? (p as string[]) : null; } catch { return null; }
+  });
   const [newFolder, setNewFolder] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [description, setDescription] = useState("");

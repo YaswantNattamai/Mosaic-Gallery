@@ -21,7 +21,9 @@ export type Album = {
   photo_count: number;
   pending_count: number;
   cover_url: string | null;
-  preview_urls: string[]; // up to 3 newest photos, for collage covers
+  preview_urls: string[]; // up to 3 newest photos for a collage, or just the chosen cover
+  cover_kind: "auto" | "photo" | "image"; // newest photos / a chosen photo / an uploaded image
+  cover_photo_id: string | null;
 };
 
 export type Folder = { id: string; parent_id: string | null; name: string; depth: number };
@@ -42,6 +44,7 @@ export type Photo = {
   created_at: string;
   updated_at: string;
   url: string | null;
+  thumb_url?: string | null; // small copy for the grid (online photos uploaded since thumbnails existed)
 };
 
 export type PhotoPage = { items: Photo[]; total: number };

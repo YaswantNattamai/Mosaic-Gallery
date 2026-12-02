@@ -74,6 +74,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     name: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    banned_at: Mapped[datetime | None] = mapped_column(UTCDateTime)  # set by the moderation script
 
 
 class OtpCode(Base):
@@ -98,6 +99,10 @@ class Album(Base):
     storage_used_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
     ad_free: Mapped[bool] = mapped_column(Boolean, default=False)
     paid_until: Mapped[datetime | None] = mapped_column(UTCDateTime)  # premium only
+    # Album cover: an uploaded image (cover_key), else a chosen photo (cover_photo_id), else the newest photos.
+    # cover_photo_id has no FK (albums <-> photos would be circular); it's checked when the cover is built.
+    cover_photo_id: Mapped[str | None] = mapped_column(String(36))
+    cover_key: Mapped[str | None] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
@@ -146,6 +151,7 @@ class Photo(Base):
     uploader_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     status: Mapped[str] = mapped_column(String(16), index=True)
     storage_key: Mapped[str] = mapped_column(String(255))
+    thumb_key: Mapped[str | None] = mapped_column(String(200))  # small JPEG for the grid (made by the app)
     content_type: Mapped[str] = mapped_column(String(100))
     size_bytes: Mapped[int] = mapped_column(BigInteger)
     sha256: Mapped[str] = mapped_column(String(64))
@@ -175,6 +181,22 @@ class InviteLink(Base):
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
     created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class Report(Base):
+    """Someone reported a photo or a person (Google Play user-generated content rules).
+    Plain ids, no FKs: a report should outlive the photo, album or account it's about."""
+
+    __tablename__ = "reports"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    reporter_id: Mapped[str] = mapped_column(String(36), index=True)
+    album_id: Mapped[str] = mapped_column(String(36))
+    photo_id: Mapped[str | None] = mapped_column(String(36))
+    reported_user_id: Mapped[str | None] = mapped_column(String(36))
+    reason: Mapped[str] = mapped_column(String(32))
+    note: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="open")  # open | closed
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
 
 
 class InviteAttempt(Base):

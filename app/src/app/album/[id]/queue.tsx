@@ -13,6 +13,7 @@ import { useAuth, useRequireAuth } from "../../../lib/auth";
 import { confirm } from "../../../lib/confirm";
 import { timeAgo } from "../../../lib/format";
 import type { Album, Folder, Photo, User } from "../../../lib/types";
+import { gridSource } from "../../../components/Masonry";
 import { useTheme } from "../../../theme/ThemeProvider";
 import { radius, space } from "../../../theme/tokens";
 
@@ -92,7 +93,7 @@ export default function Queue() {
                     <Txt v="small" color="text3">{daysLeft === 1 ? "1 day left" : `${daysLeft} days left`}</Txt>
                   </View>
                   <Pressable accessibilityRole="imagebutton" accessibilityLabel={`View ${p.title || "photo"} full screen`} onPress={() => setViewerIndex(index)}>
-                    <Image source={p.url ? { uri: p.url, cacheKey: `photo-${p.id}` } : null} style={{ width: "100%", aspectRatio: Math.max(0.75, Math.min(1.8, p.width / p.height)), backgroundColor: c.surface2 }} contentFit="cover" />
+                    <Image source={gridSource(p)} style={{ width: "100%", aspectRatio: Math.max(0.75, Math.min(1.8, p.width / p.height)), backgroundColor: c.surface2 }} contentFit="cover" />
                     <View style={s.zoom}><Icon name="expand-outline" size={16} color="#fff" /></View>
                   </Pressable>
                   <View style={{ padding: 14, gap: 4 }}>

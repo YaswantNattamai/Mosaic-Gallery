@@ -4,19 +4,23 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .models import Album, Membership, Photo, PhotoStatus, Role, Tag, photo_tags
-from .storage import get_storage
+from .storage import get_storage, thumb_key
 
 
 async def delete_album(session: AsyncSession, album: Album) -> None:
     storage = get_storage()
-    keys = (await session.scalars(select(Photo.storage_key).where(Photo.album_id == album.id))).all()
-    for key in keys:
+    rows = (await session.execute(select(Photo.id, Photo.storage_key).where(Photo.album_id == album.id))).all()
+    for photo_id, key in rows:
         await storage.delete(key)
+        await storage.delete(thumb_key(album.id, photo_id))  # may not exist; deleting is harmless
+    if album.cover_key:
+        await storage.delete(album.cover_key)
     await session.execute(delete(Album).where(Album.id == album.id))  # DB cascades the rest
 
 
 async def delete_photo(session: AsyncSession, album: Album, photo: Photo) -> None:
     await get_storage().delete(photo.storage_key)
+    await get_storage().delete(thumb_key(album.id, photo.id))  # also an unfinished upload's thumbnail
     if photo.status != PhotoStatus.UPLOADING:
         album.storage_used_bytes = max(0, album.storage_used_bytes - photo.size_bytes)
     await session.delete(photo)

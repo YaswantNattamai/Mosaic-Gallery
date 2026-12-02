@@ -21,7 +21,19 @@ export type OfflineAlbum = {
   importedAt: string; // when the album was created or first imported
   folderPaths: string[][];
   photos: OfflinePhoto[];
+  /**
+   * Cover: an image saved next to the photos under coverImageId (a new id each time, so caches never show an
+   * old one), else a chosen photo, else the newest photos.
+   */
+  coverPhotoId?: string;
+  coverImageId?: string;
 };
+
+export function coverIdsOf(a: OfflineAlbum): string[] {
+  if (a.coverImageId) return [a.coverImageId];
+  if (a.coverPhotoId && a.photos.some((p) => p.id === a.coverPhotoId)) return [a.coverPhotoId];
+  return [...a.photos].reverse().slice(0, 3).map((p) => p.id); // newest first, like online albums
+}
 
 export type OfflineSummary = { id: string; name: string; photoCount: number; importedAt: string; previewPhotoIds: string[] };
 
@@ -45,5 +57,5 @@ export const newId = () => `${Date.now().toString(36)}-${Math.random().toString(
 
 export const summaryOf = (a: OfflineAlbum): OfflineSummary => ({
   id: a.id, name: a.name, photoCount: a.photos.length, importedAt: a.importedAt,
-  previewPhotoIds: [...a.photos].reverse().slice(0, 3).map((p) => p.id), // newest first, like online albums
+  previewPhotoIds: coverIdsOf(a),
 });

@@ -12,6 +12,7 @@ from .security import decode_access_token
 
 Session = Annotated[AsyncSession, Depends(get_session)]
 _bearer = HTTPBearer(auto_error=False)
+SUSPENDED = "This account has been suspended for breaking Mosaic Gallery's rules"
 
 
 async def get_current_user(
@@ -21,6 +22,8 @@ async def get_current_user(
     user = await session.get(User, user_id) if user_id else None
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in")
+    if user.banned_at is not None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, SUSPENDED)
     return user
 
 

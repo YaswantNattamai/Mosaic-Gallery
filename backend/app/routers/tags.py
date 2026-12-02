@@ -39,6 +39,17 @@ async def list_tags(
     return [TagOut(name=n, count=c) for n, c in await session.execute(stmt)]
 
 
+@router.delete("/{name}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_tag(name: str, access: Access, session: Session) -> None:
+    """Creator/admins: take a tag off every photo in the album. The photos stay."""
+    access.require(Role.ADMIN)
+    tag = await session.scalar(select(Tag).where(Tag.album_id == access.album.id, Tag.name == _norm(name)))
+    if tag is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Tag not found")
+    await session.execute(delete(Tag).where(Tag.id == tag.id))  # cascades its photo_tags rows
+    await session.commit()
+
+
 @router.post("/merge", response_model=TagOut)
 async def merge_tags(body: TagMerge, access: Access, session: Session) -> TagOut:
     """Merge `source` into `target`, e.g. "rahul k" into "rahul". If target doesn't exist, source is renamed."""

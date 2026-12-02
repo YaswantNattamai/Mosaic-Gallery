@@ -35,6 +35,13 @@ class Settings(BaseSettings):
 
     # Product rules (docs/SPEC.md)
     max_photo_bytes: int = 25 * MB
+    max_cover_bytes: int = 10 * MB  # uploaded album covers (not counted in album storage)
+    max_thumb_bytes: int = 1 * MB  # grid thumbnails, made by the app on upload (not counted in album storage)
+
+    # Reports (Google Play user-generated content rules): sent to this address. Required in prod.
+    reports_email: str = ""
+    report_link_hours: int = 72  # how long the photo link in a report email works (R2 allows up to 7 days)
+    max_reports_per_day: int = 30  # per person, against spam
     free_album_limit_bytes: int = 500 * MB
     free_album_max_members: int = 5
     free_albums_per_user: int = 1
@@ -70,5 +77,7 @@ if settings.env == "prod":
         problems.append("MOSAIC_STORAGE_BACKEND must be r2")
     if settings.database_url.startswith("sqlite"):
         problems.append("MOSAIC_DATABASE_URL must point to PostgreSQL")
+    if not settings.reports_email:
+        problems.append("MOSAIC_REPORTS_EMAIL must be set (where reports of photos and people are sent)")
     if problems:
         raise RuntimeError("Production settings are incomplete:\n- " + "\n- ".join(problems))

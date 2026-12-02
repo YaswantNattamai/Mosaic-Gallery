@@ -8,6 +8,10 @@ import { radius } from "../theme/tokens";
 import { Icon } from "./ui";
 
 const GAP = 6;
+
+/** The grid shows the small thumbnail when there is one (much less data), else the original. */
+export const gridSource = (p: Photo) =>
+  p.thumb_url ? { uri: p.thumb_url, cacheKey: `thumb-${p.id}` } : p.url ? { uri: p.url, cacheKey: `photo-${p.id}` } : null;
 const columnsFor = (w: number) => (w < 600 ? 2 : w < 900 ? 3 : w < 1250 ? 4 : 5);
 
 /**
@@ -51,7 +55,7 @@ export const Masonry = memo(function Masonry({ photos, onOpen, onLongPress, sele
                 style={({ pressed }) => [s.tile, { height: (colWidth * p.height) / p.width, backgroundColor: c.surface2, opacity: pressed ? 0.85 : 1 }]}
               >
                 <Image
-                  source={p.url ? { uri: p.url, cacheKey: `photo-${p.id}` } : null}
+                  source={gridSource(p)}
                   style={StyleSheet.absoluteFill}
                   contentFit="cover"
                   transition={200}

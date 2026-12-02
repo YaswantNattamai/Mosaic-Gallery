@@ -7,6 +7,7 @@ import { Platform, Pressable, ScrollView, Share, StyleSheet, View } from "react-
 import { Field } from "../../../components/Field";
 import { Menu, MenuItem } from "../../../components/Menu";
 import { QrCode } from "../../../components/QrCode";
+import { ReportSheet, ReportTarget } from "../../../components/ReportSheet";
 import { Sheet } from "../../../components/Sheet";
 import { Avatar, Button, Icon, IconButton, Label, Screen, Segmented, TopBar, Txt, Wrap } from "../../../components/ui";
 import { api } from "../../../lib/api";
@@ -34,6 +35,7 @@ export default function Members() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [showing, setShowing] = useState<Invite | null>(null);
   const [menuFor, setMenuFor] = useState<Member | null>(null);
+  const [reporting, setReporting] = useState<ReportTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const album = useQuery({ queryKey: ["album", id], queryFn: () => api<Album>("GET", `/albums/${id}`) });
@@ -64,7 +66,8 @@ export default function Members() {
     if (!a) return [];
     const self = m.user.id === user?.id;
     const items: MenuItem[] = [];
-    if (self && m.role !== "creator") {
+    if (self) {
+      if (m.role === "creator") return items; // the creator can't leave (only delete the album)
       items.push({
         label: "Leave album", icon: "exit-outline", danger: true, onPress: async () => {
           if (!(await confirm("Leave this album?", "You'll need a new invite to join again.", "Leave", true))) return;
@@ -80,6 +83,7 @@ export default function Members() {
         ? { label: "Make admin", icon: "shield-checkmark-outline", onPress: () => run(() => api("PATCH", `/albums/${id}/members/${m.user.id}`, { body: { role: "admin" } })) }
         : { label: "Make viewer", icon: "eye-outline", onPress: () => run(() => api("PATCH", `/albums/${id}/members/${m.user.id}`, { body: { role: "viewer" } })) });
     }
+    items.push({ label: "Report", icon: "flag-outline", onPress: () => setReporting({ albumId: id, userId: m.user.id, label: m.user.name || m.user.email }) });
     // The creator can remove anyone; admins can remove viewers.
     if (m.role !== "creator" && (isCreator || (a.role === "admin" && m.role === "viewer"))) {
       items.push({
@@ -166,6 +170,7 @@ export default function Members() {
       </ScrollView>
 
       <Menu open={!!menuFor} onClose={() => setMenuFor(null)} items={menuFor ? actionsFor(menuFor) : []} />
+      <ReportSheet target={reporting} onClose={() => setReporting(null)} />
       {a && (
         <NewInviteSheet key={inviteOpen ? "open" : "closed"} open={inviteOpen} albumId={id} premium={a.plan === "premium"}
           onClose={() => setInviteOpen(false)} onCreated={(inv) => { setInviteOpen(false); refresh(); setShowing(inv); }} />

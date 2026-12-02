@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import models  # noqa: F401  (registers tables)
 from .config import settings
 from .db import Base, engine
-from .routers import albums, auth, folders, invites, local_storage, photos, tags
+from .routers import albums, auth, folders, invites, local_storage, photos, reports, tags
 
 
 @asynccontextmanager
@@ -28,7 +28,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth, albums, folders, photos, tags, invites):
+for r in (auth, albums, folders, photos, tags, invites, reports):
     app.include_router(r.router)
 app.include_router(albums.plans_router)
 if settings.storage_backend == "local":

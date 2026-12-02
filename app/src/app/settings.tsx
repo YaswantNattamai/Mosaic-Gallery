@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 
+import { Field } from "../components/Field";
 import { LogoMark } from "../components/Logo";
 import { MenuButton } from "../components/NavMenu";
 import { Avatar, Button, Label, Screen, Segmented, TopBar, Txt, Wrap } from "../components/ui";
@@ -13,8 +14,26 @@ import { space } from "../theme/tokens";
 
 export default function Settings() {
   const { c, pref, setPref } = useTheme();
-  const { user, signOut, deleteAccount } = useAuth();
+  const { user, signOut, deleteAccount, setName } = useAuth();
   const [deleting, setDeleting] = useState(false);
+  const [name, setNameInput] = useState<string | null>(null); // null = not edited yet
+  const [savingName, setSavingName] = useState(false);
+  const [nameMsg, setNameMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const shownName = name ?? user?.name ?? "";
+  const nameChanged = !!user && shownName.trim() !== "" && shownName.trim() !== (user.name ?? "");
+  const saveName = async () => {
+    setSavingName(true);
+    setNameMsg(null);
+    try {
+      await setName(shownName);
+      setNameInput(null);
+      setNameMsg({ ok: true, text: "Saved" });
+    } catch (e) {
+      setNameMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setSavingName(false);
+    }
+  };
 
   const onDelete = async () => {
     const ok = await confirm(
@@ -51,6 +70,22 @@ export default function Settings() {
             </View>
           ) : (
             <Button title="Sign in" onPress={() => router.push("/sign-in")} block />
+          )}
+
+          {user && (
+            <View style={{ gap: space.sm }}>
+              <Label>Your name</Label>
+              <View style={{ flexDirection: "row", gap: space.sm, alignItems: "flex-start" }}>
+                <View style={{ flex: 1 }}>
+                  <Field value={shownName} onChangeText={(v) => { setNameInput(v); setNameMsg(null); }} placeholder="e.g. Ananya" maxLength={100}
+                    accessibilityLabel="Your name" onSubmitEditing={() => nameChanged && saveName()} />
+                </View>
+                <Button title="Save" onPress={saveName} loading={savingName} disabled={!nameChanged || savingName} style={{ height: 48 }} />
+              </View>
+              <Txt v="small" color={nameMsg && !nameMsg.ok ? "danger" : "text3"}>
+                {nameMsg?.text ?? "Shown to people in your albums instead of your email."}
+              </Txt>
+            </View>
           )}
 
           <View style={{ gap: space.md }}>

@@ -22,6 +22,14 @@ def photo_key(album_id: str, photo_id: str) -> str:
     return f"albums/{album_id}/photos/{photo_id}"
 
 
+def thumb_key(album_id: str, photo_id: str) -> str:
+    return f"albums/{album_id}/thumbs/{photo_id}"
+
+
+def cover_key(album_id: str, token: str) -> str:
+    return f"albums/{album_id}/cover/{token}"
+
+
 def valid_key(key: str) -> bool:
     return bool(_KEY_RE.match(key)) and ".." not in key
 

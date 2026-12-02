@@ -50,6 +50,25 @@ class AlbumUpdate(BaseModel):
     ad_free: bool | None = None  # premium only, creator only (billing)
 
 
+class CoverUploadStart(BaseModel):
+    content_type: str = Field(max_length=100)
+    size_bytes: int = Field(gt=0)
+
+
+class CoverUploadTicket(BaseModel):
+    token: str
+    upload_url: str
+    upload_method: str = "PUT"
+    upload_headers: dict[str, str]
+
+
+class CoverSet(BaseModel):
+    """Either a photo from the album, or a finished upload (the token from the upload ticket)."""
+
+    photo_id: str | None = None
+    upload_token: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{16,64}$")
+
+
 class StorageChange(BaseModel):
     storage_gb: int
 
@@ -86,6 +105,8 @@ class AlbumOut(ORM):
     pending_count: int
     cover_url: str | None
     preview_urls: list[str]
+    cover_kind: Literal["auto", "photo", "image"] = "auto"  # newest photos / a chosen photo / an uploaded image
+    cover_photo_id: str | None = None
 
 
 class MemberOut(BaseModel):
@@ -130,6 +151,7 @@ class PhotoCreate(_TagsMixin):
     description: str = Field(default="", max_length=5000)
     tags: list[str] = Field(default_factory=list, max_length=50)
     taken_at: datetime | None = None
+    thumb_size_bytes: int | None = Field(default=None, gt=0)  # the app's small JPEG for the grid, if it made one
 
 
 class PhotoUpdate(_TagsMixin):
@@ -173,6 +195,7 @@ class PhotoOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     url: str | None  # signed, short-lived
+    thumb_url: str | None = None  # small copy for the grid; None for photos uploaded before thumbnails
 
 
 class UploadTicket(BaseModel):
@@ -180,6 +203,31 @@ class UploadTicket(BaseModel):
     upload_url: str
     upload_method: str = "PUT"
     upload_headers: dict[str, str]
+    thumb_upload_url: str | None = None  # PUT the thumbnail here (image/jpeg) before completing
+
+
+REPORT_REASONS = {
+    "sexual": "Nudity or sexual content",
+    "violence": "Violence or threats",
+    "harassment": "Harassment or bullying",
+    "hate": "Hate speech",
+    "illegal": "Something illegal",
+    "spam": "Spam or scam",
+    "other": "Something else",
+}
+
+
+class ReportCreate(BaseModel):
+    """Report a photo (photo_id) or a person (user_id) in this album."""
+
+    photo_id: str | None = None
+    user_id: str | None = None
+    reason: Literal["sexual", "violence", "harassment", "hate", "illegal", "spam", "other"]
+    note: str = Field(default="", max_length=1000)
+
+
+class ReportOut(BaseModel):
+    id: str
 
 
 class PhotoPage(BaseModel):

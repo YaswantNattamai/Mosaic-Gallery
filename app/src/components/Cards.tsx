@@ -3,6 +3,7 @@ import { ReactNode, useState } from "react";
 import { LayoutChangeEvent, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { useTheme } from "../theme/ThemeProvider";
+import { CoverPlaceholder, imageCacheKey } from "./AlbumCover";
 import { radius, space } from "../theme/tokens";
 import { Dot, Icon, IconName, Txt } from "./ui";
 
@@ -12,24 +13,26 @@ export function useWide() {
   return useWindowDimensions().width >= WIDE;
 }
 
-/** Album cover: newest photo large on the left, the next two stacked on the right. */
-export function Collage({ urls, cacheKey, fallbackIcon = "images-outline" }: { urls: string[]; cacheKey: string; fallbackIcon?: IconName }) {
+/**
+ * Album cover: newest photo large on the left, the next two stacked on the right (or one chosen cover).
+ * The album's name/initials show underneath until the photos load, and when there are none yet.
+ */
+export function Collage({ urls, name }: { urls: string[]; name: string }) {
   const { c } = useTheme();
   const img = (u: string, i: number, style: object) => (
-    <Image key={i} source={{ uri: u, cacheKey: `${cacheKey}-${i}` }} style={[style, { backgroundColor: c.surface3 }]} contentFit="cover" transition={150} />
+    <Image key={i} source={{ uri: u, cacheKey: imageCacheKey(u) }} style={style} contentFit="cover" transition={150} />
   );
   return (
     <View style={[s.collage, { backgroundColor: c.surface2 }]}>
-      {urls.length === 0 ? (
-        <View style={[s.center, { flex: 1 }]}><Icon name={fallbackIcon} size={30} color={c.text3} /></View>
-      ) : urls.length === 1 ? (
+      <CoverPlaceholder name={name} />
+      {urls.length === 0 ? null : urls.length === 1 ? (
         img(urls[0]!, 0, StyleSheet.absoluteFill)
       ) : (
         <>
           {img(urls[0]!, 0, s.big)}
           <View style={s.side}>
             {img(urls[1]!, 1, { flex: 1 })}
-            {urls[2] ? img(urls[2], 2, { flex: 1 }) : <View style={{ flex: 1, backgroundColor: c.surface3 }} />}
+            {urls[2] ? img(urls[2], 2, { flex: 1 }) : <View style={{ flex: 1, backgroundColor: c.surface2 }} />}
           </View>
         </>
       )}
@@ -44,7 +47,6 @@ export type CardItem = {
   urls: string[];
   status?: { tone: "accent" | "danger"; text: string } | null;
   onPress: () => void;
-  icon?: IconName;
 };
 
 /** Responsive grid of album cards (as many ~220px columns as fit). `lead` is an extra first card, e.g. "New album". */
@@ -63,7 +65,7 @@ export function CardGrid({ items, lead, leadFirst }: { items: CardItem[]; lead?:
       onPress={it.onPress}
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [{ width: cardW }, (pressed || hovered) && { opacity: 0.88 }]}
     >
-      <Collage urls={it.urls} cacheKey={`card-${it.key}`} fallbackIcon={it.icon} />
+      <Collage urls={it.urls} name={it.title} />
       <Txt v="bodyStrong" numberOfLines={1} style={{ marginTop: space.md }}>{it.title}</Txt>
       <Txt v="small" color="text2">{it.meta}</Txt>
       {it.status ? (

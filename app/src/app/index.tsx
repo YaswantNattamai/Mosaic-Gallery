@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { Image } from "expo-image";
 import { router } from "expo-router";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 
@@ -10,6 +9,7 @@ import { Button, Dot, Empty, Icon, Label, Screen, TopBar, Txt, Wrap } from "../c
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import type { Album } from "../lib/types";
+import { CoverThumb } from "../components/AlbumCover";
 import { useTheme } from "../theme/ThemeProvider";
 import { radius, space } from "../theme/tokens";
 
@@ -45,11 +45,7 @@ function AlbumRow({ a, first }: { a: Album; first: boolean }) {
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [s.row, (pressed || hovered) && { backgroundColor: c.surface2 }]}
     >
       {!first && <View style={[s.divider, { backgroundColor: c.border }]} />}
-      {a.cover_url ? (
-        <Image source={{ uri: a.cover_url, cacheKey: `cover-${a.id}-${a.photo_count}` }} style={[s.cover, { backgroundColor: c.surface2 }]} contentFit="cover" transition={150} recyclingKey={a.id} />
-      ) : (
-        <View style={[s.cover, s.center, { backgroundColor: c.surface2 }]}><Icon name="images-outline" color={c.text3} /></View>
-      )}
+      <CoverThumb name={a.name} url={a.cover_url} style={s.cover} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Txt v="bodyStrong" numberOfLines={1}>{a.name}</Txt>
         <Txt v="small" color="text2" style={{ marginTop: 1 }}>{metaOf(a)}</Txt>

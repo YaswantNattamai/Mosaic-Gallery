@@ -32,7 +32,11 @@ class Report:
 
 
 def _album_link(album: Album) -> str:
-    return f"{settings.app_base_url}/albums/{album.id}"
+    return f"{settings.app_base_url}/album/{album.id}"
+
+
+def _upgrade_link(album: Album) -> str:
+    return f"{settings.app_base_url}/album/{album.id}/settings"
 
 
 async def _send_once(session: AsyncSession, album: Album, kind: str, subject: str, body: str) -> bool:
@@ -139,7 +143,7 @@ async def run_maintenance(session: AsyncSession, now: datetime | None = None) ->
         await _expire_album(
             session, album, deadline, now, settings.free_warning_days,
             reason=f"free albums are kept for {settings.free_album_lifetime_days} days",
-            extra="Upgrade to Premium to keep it for good.",
+            extra=f"Or upgrade it to Premium to keep it for good: {_upgrade_link(album)}",
             report=report,
         )
         await session.commit()

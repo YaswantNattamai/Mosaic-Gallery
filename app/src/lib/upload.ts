@@ -5,7 +5,8 @@ import type { ImagePickerAsset } from "expo-image-picker";
 import { Platform } from "react-native";
 
 import { api, ApiError } from "./api";
-import type { Photo } from "./types";
+import { makeThumbnail, shrinkCover } from "./thumbnail";
+import type { Album, Photo } from "./types";
 
 const EXT_TYPES: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic", heif: "image/heif", gif: "image/gif" };
 
@@ -48,27 +49,61 @@ export type UploadSource = {
 };
 
 /** 1) ask the API for a slot, 2) PUT the bytes straight to storage, 3) confirm. */
-export async function uploadBytes(albumId: string, src: UploadSource, meta: UploadMeta): Promise<UploadResult> {
+/** PUT bytes to a signed storage URL. Native uploads stream from a file (the picked one, or a temp copy). */
+async function putBytes(url: string, headers: Record<string, string>, bytes: UploadSource["bytes"], contentType: string, fileUri: string | undefined, tempName: string) {
+  if (Platform.OS === "web") {
+    const res = await fetch(url, { method: "PUT", headers, body: new Blob([bytes], { type: contentType }) });
+    if (!res.ok) throw new Error("Upload failed. Try again.");
+    return;
+  }
   let tempFile: File | null = null;
   try {
+    let uri = fileUri;
+    if (!uri) {
+      tempFile = new File(Paths.cache, tempName);
+      tempFile.writeSync(bytes); // must finish before the upload reads the file
+      uri = tempFile.uri;
+    }
+    const res = await uploadAsync(url, uri, { httpMethod: "PUT", uploadType: FileSystemUploadType.BINARY_CONTENT, headers });
+    if (res.status < 200 || res.status >= 300) throw new Error("Upload failed. Try again.");
+  } finally {
+    try { tempFile?.delete(); } catch { /* already gone */ }
+  }
+}
+
+/** Upload an image as the album's cover (creator/admins). It isn't added to the album's photos. */
+export async function uploadCover(albumId: string, a: ImagePickerAsset): Promise<Album> {
+  const original = await readBytes(a);
+  // Covers are shown small: upload a 1600 px JPEG instead of the original when that's smaller.
+  const small = await shrinkCover({ bytes: original, contentType: mimeOf(a), width: a.width, fileUri: Platform.OS === "web" ? undefined : a.uri });
+  const useSmall = !!small && small.bytes.byteLength < original.byteLength;
+  const bytes = useSmall ? small!.bytes : original;
+  const contentType = useSmall ? "image/jpeg" : mimeOf(a);
+  const fileUri = Platform.OS === "web" ? undefined : useSmall ? small!.uri : a.uri;
+  const t = await api<{ token: string; upload_url: string; upload_headers: Record<string, string> }>(
+    "POST", `/albums/${albumId}/cover/upload`, { body: { content_type: contentType, size_bytes: bytes.byteLength } },
+  );
+  await putBytes(t.upload_url, t.upload_headers, bytes, contentType, fileUri, `cover-${t.token}`);
+  return api<Album>("PUT", `/albums/${albumId}/cover`, { body: { upload_token: t.token } });
+}
+
+export async function uploadBytes(albumId: string, src: UploadSource, meta: UploadMeta): Promise<UploadResult> {
+  try {
     const sha256 = hex(await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, src.bytes));
-    const ticket = await api<{ photo: Photo; upload_url: string; upload_headers: Record<string, string> }>(
+    // Small copy for the grid, made here (not on the server). Optional: without it the grid shows the original.
+    const thumb = await makeThumbnail(src);
+    const thumbOk = !!thumb && thumb.bytes.byteLength <= 1024 * 1024;
+    const ticket = await api<{ photo: Photo; upload_url: string; upload_headers: Record<string, string>; thumb_upload_url: string | null }>(
       "POST", `/albums/${albumId}/photos`,
-      { body: { ...meta, content_type: src.contentType, size_bytes: src.bytes.byteLength, sha256, width: src.width, height: src.height, taken_at: src.takenAt } },
+      { body: { ...meta, content_type: src.contentType, size_bytes: src.bytes.byteLength, sha256, width: src.width, height: src.height, taken_at: src.takenAt,
+        thumb_size_bytes: thumbOk ? thumb!.bytes.byteLength : null } },
     );
 
-    if (Platform.OS === "web") {
-      const res = await fetch(ticket.upload_url, { method: "PUT", headers: ticket.upload_headers, body: new Blob([src.bytes], { type: src.contentType }) });
-      if (!res.ok) throw new Error("Upload failed. Try again.");
-    } else {
-      let uri = src.fileUri;
-      if (!uri) {
-        tempFile = new File(Paths.cache, `upload-${ticket.photo.id}`);
-        tempFile.writeSync(src.bytes); // must finish before the upload reads the file
-        uri = tempFile.uri;
-      }
-      const res = await uploadAsync(ticket.upload_url, uri, { httpMethod: "PUT", uploadType: FileSystemUploadType.BINARY_CONTENT, headers: ticket.upload_headers });
-      if (res.status < 200 || res.status >= 300) throw new Error("Upload failed. Try again.");
+    await putBytes(ticket.upload_url, ticket.upload_headers, src.bytes, src.contentType, src.fileUri, `upload-${ticket.photo.id}`);
+    if (thumbOk && ticket.thumb_upload_url) {
+      try {
+        await putBytes(ticket.thumb_upload_url, { "Content-Type": "image/jpeg" }, thumb!.bytes, "image/jpeg", Platform.OS === "web" ? undefined : thumb!.uri, `thumb-${ticket.photo.id}`);
+      } catch { /* the photo still works without its thumbnail */ }
     }
 
     const photo = await api<Photo>("POST", `/albums/${albumId}/photos/${ticket.photo.id}/complete`);
@@ -76,8 +111,6 @@ export async function uploadBytes(albumId: string, src: UploadSource, meta: Uplo
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) return { kind: "duplicate" };
     return { kind: "error", message: (e as Error).message };
-  } finally {
-    try { tempFile?.delete(); } catch { /* already gone */ }
   }
 }
 

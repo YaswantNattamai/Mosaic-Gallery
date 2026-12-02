@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Href, router, useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { Href, router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BulkTagSheet } from "../../../components/BulkTagSheet";
 import { EditDetailsSheet } from "../../../components/EditDetailsSheet";
+import { FolderNameRequest, FolderNameSheet } from "../../../components/FolderNameSheet";
 import { Masonry } from "../../../components/Masonry";
 import { SelectionBar } from "../../../components/SelectionBar";
 import { Menu, MenuItem } from "../../../components/Menu";
@@ -16,7 +17,10 @@ import { Viewer } from "../../../components/Viewer";
 import { api } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth";
 import { confirm } from "../../../lib/confirm";
+import { downloadPhoto } from "../../../lib/downloadPhoto";
 import { offline } from "../../../lib/offlineAlbums";
+import { fromGallery } from "../../../lib/pickPhotos";
+import { pickedPhoto } from "../../../lib/upload";
 import type { OfflineAlbum } from "../../../lib/offlineTypes";
 import { pickAlbumFile } from "../../../lib/pickAlbumFile";
 import type { Album, Photo } from "../../../lib/types";
@@ -36,7 +40,7 @@ function asPhotos(a: OfflineAlbum, urls: Record<string, string>): (Photo & { fol
 }
 
 export default function OfflineAlbumScreen() {
-  const { id, added, dupes } = useLocalSearchParams<{ id: string; added?: string; dupes?: string }>();
+  const { id, added, dupes, tag: tagParam } = useLocalSearchParams<{ id: string; added?: string; dupes?: string; tag?: string }>();
   const { c } = useTheme();
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
@@ -60,6 +64,13 @@ export default function OfflineAlbumScreen() {
   const [editing, setEditing] = useState<Photo | null>(null);
   const [selected, setSelected] = useState<Set<string> | null>(null); // null = not selecting
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [folderAsk, setFolderAsk] = useState<FolderNameRequest | null>(null);
+  // Arriving with ?tag= (e.g. "Review these photos" after merging tags): show just that tag.
+  const [seenTagParam, setSeenTagParam] = useState<string | undefined>(undefined);
+  if (tagParam !== seenTagParam) {
+    setSeenTagParam(tagParam);
+    if (tagParam) { setTag(tagParam); setPath(null); setQ(""); }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -78,7 +89,23 @@ export default function OfflineAlbumScreen() {
   const reload = () => { setVersion((v) => v + 1); qc.invalidateQueries({ queryKey: ["offline"] }); };
   /** After editing details: re-read the album but keep the photo URLs (same photos). */
   const refreshDetails = async () => { setAlbum(await offline.get(id)); qc.invalidateQueries({ queryKey: ["offline"] }); };
+  // Coming back from another screen (e.g. Tags): re-read titles/tags/folders. Photo URLs stay the same.
+  useFocusEffect(useCallback(() => { offline.get(id).then((a) => { if (a) setAlbum(a); }); }, [id]));
   const photoId = (p: Photo) => p.id.split(":").pop()!;
+
+  /** A cover image from the gallery. It isn't added to the album's photos. */
+  const chooseCover = async () => {
+    try {
+      const [asset] = await fromGallery(1);
+      if (!asset) return;
+      const pic = await pickedPhoto(asset);
+      await offline.setCoverImage(id, pic.bytes, pic.mime);
+      await refreshDetails();
+      setNotice("Cover updated");
+    } catch (e) {
+      await confirm("Couldn't set the cover", (e as Error).message);
+    }
+  };
 
   /** Merge a .mosaic/.zip into THIS album; duplicates are skipped. */
   const mergeFile = async () => {
@@ -113,6 +140,24 @@ export default function OfflineAlbumScreen() {
     return next;
   });
 
+  // Folder management. New folders go inside the folder you're looking at (max 3 levels).
+  const here = path ?? [];
+  const canAddFolder = here.length < 3;
+  const newFolder = () => setFolderAsk({ mode: "create", parentLabel: path ? path[path.length - 1]! : null, initial: "" });
+  const submitFolder = async (name: string) => {
+    if (folderAsk?.mode === "rename" && path) setPath(await offline.renameFolder(id, path, name));
+    else setPath(await offline.createFolder(id, here, name));
+    await refreshDetails();
+  };
+  const deleteFolder = async () => {
+    if (!path) return;
+    const where = path.length > 1 ? `“${path[path.length - 2]}”` : "the top of the album";
+    if (!(await confirm(`Delete “${path[path.length - 1]}”?`, `The folder and any folders inside it are deleted. Photos in them are kept and moved to ${where}.`, "Delete folder", true))) return;
+    await offline.deleteFolder(id, path);
+    setPath(path.length > 1 ? path.slice(0, -1) : null);
+    await refreshDetails();
+  };
+
   const children = (album?.folderPaths ?? []).filter((fp) => fp.length === (path?.length ?? 0) + 1 && (!path || fp.slice(0, path.length).join("/") === path.join("/")));
   const albums = useQuery({ queryKey: ["albums"], queryFn: () => api<Album[]>("GET", "/albums"), enabled: !!user && sheet === "copy" });
   const back = () => (router.canGoBack() ? router.back() : router.replace("/offline" as Href));
@@ -127,11 +172,19 @@ export default function OfflineAlbumScreen() {
   }
 
   const more: MenuItem[] = [
-    { label: "Add photos", icon: "add", onPress: () => router.push({ pathname: "/offline/[id]/add", params: { id } }) },
+    ...(canAddFolder ? [{ label: path ? `New folder in “${path[path.length - 1]}”` : "New folder", icon: "folder-outline" as const, onPress: newFolder }] : []),
+    ...(path ? [
+      { label: `Rename “${path[path.length - 1]}”`, icon: "pencil-outline" as const, onPress: () => setFolderAsk({ mode: "rename", parentLabel: null, initial: path[path.length - 1]! }) },
+      { label: `Delete “${path[path.length - 1]}”`, icon: "trash-outline" as const, danger: true, onPress: deleteFolder },
+    ] : []),
+    { label: "Add photos", icon: "add", onPress: () => router.push({ pathname: "/offline/[id]/add", params: path ? { id, folder: JSON.stringify(path) } : { id } }) },
     ...(album && album.photos.length > 0 ? [{ label: "Select photos to tag", icon: "checkmark-circle-outline" as const, onPress: () => setSelected(new Set()) }] : []),
     { label: "Import .mosaic or .zip", icon: "archive-outline", onPress: mergeFile },
     { label: "Download .mosaic", icon: "download-outline", onPress: () => router.push({ pathname: "/offline/[id]/export", params: { id } }) },
+    ...(album && album.photos.length > 0 ? [{ label: "Manage tags", icon: "pricetags-outline" as const, onPress: () => router.push({ pathname: "/offline/[id]/tags", params: { id } }) }] : []),
     { label: "Rename", icon: "pencil-outline", onPress: () => { setNewName(album?.name ?? ""); setSheet("rename"); } },
+    { label: "Choose a cover image", icon: "image-outline", onPress: chooseCover },
+    ...(album?.coverImageId || album?.coverPhotoId ? [{ label: "Use automatic cover", icon: "albums-outline" as const, onPress: async () => { await offline.clearCover(id); await refreshDetails(); } }] : []),
     ...(user ? [{ label: "Copy to an online album", icon: "cloud-upload-outline" as const, onPress: () => setSheet("copy") }] : []),
     {
       label: `Remove from ${Platform.OS === "web" ? "this browser" : "this device"}`, icon: "trash-outline", danger: true, onPress: async () => {
@@ -173,10 +226,11 @@ export default function OfflineAlbumScreen() {
               ))}
             </View>
           )}
-          {(children.length > 0 || !path) && (album?.folderPaths.length ?? 0) > 0 && (
+          {album && (children.length > 0 || !path || canAddFolder) && (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: 2 }}>
               {!path && <Chip label="All photos" on />}
               {children.map((fp) => <Chip key={fp.join("/")} label={fp[fp.length - 1]!} icon="folder-outline" onPress={() => setPath(fp)} />)}
+              {canAddFolder && <Chip label="New folder" icon="add" onPress={newFolder} />}
             </ScrollView>
           )}
           <View style={[s.search, { backgroundColor: c.surface2 }]}>
@@ -200,7 +254,7 @@ export default function OfflineAlbumScreen() {
           onTags={() => setBulkOpen(true)} onDone={() => setSelected(null)} />
       ) : (
         <View style={[s.fabWrap, { bottom: 20 + insets.bottom }]} pointerEvents="box-none">
-          <Button title="Add photos" icon="add" onPress={() => router.push({ pathname: "/offline/[id]/add", params: { id } })} style={s.fab} />
+          <Button title="Add photos" icon="add" onPress={() => router.push({ pathname: "/offline/[id]/add", params: path ? { id, folder: JSON.stringify(path) } : { id } })} style={s.fab} />
         </View>
       )}
       <Viewer
@@ -209,8 +263,16 @@ export default function OfflineAlbumScreen() {
         onClose={() => setViewerIndex(null)}
         onTag={(t) => { setViewerIndex(null); setTag(t); }}
         actions={(p) => [{
-          label: "Edit details", icon: "create-outline", onPress: () => setEditing(p),
+          label: "Download photo", icon: "download-outline",
+          onPress: () => { downloadPhoto(p).catch((e) => confirm("Couldn't download the photo", (e as Error).message)); },
         }, {
+          label: "Edit details", icon: "create-outline", onPress: () => setEditing(p),
+        }, ...(album?.coverPhotoId === photoId(p) && !album?.coverImageId ? [] : [{
+          label: "Set as album cover", icon: "image-outline" as const, onPress: async () => {
+            await offline.setCoverPhoto(id, photoId(p));
+            await refreshDetails();
+          },
+        }]), {
           label: "Delete photo", icon: "trash-outline", danger: true, onPress: async () => {
             if (!(await confirm("Delete this photo?", `It will be removed from this offline album ${WHERE}.`, "Delete", true))) return;
             setViewerIndex(null);
@@ -219,6 +281,7 @@ export default function OfflineAlbumScreen() {
           },
         }]}
       />
+      <FolderNameSheet request={folderAsk} onSubmit={submitFolder} onClose={() => setFolderAsk(null)} />
       <EditDetailsSheet photo={editing} known={knownTags} onClose={() => setEditing(null)}
         onSave={async (d) => { await offline.updatePhoto(id, photoId(editing!), d); await refreshDetails(); }} />
       <BulkTagSheet open={bulkOpen} onClose={() => setBulkOpen(false)} known={knownTags}

@@ -118,3 +118,15 @@ async def test_stale_uploads_cleaned(env):
     assert report.stale_uploads_removed == 1
     async with env.sessions() as s:
         assert await s.get(Photo, ticket["photo"]["id"]) is None
+
+
+async def test_warning_email_links_open_the_album(env):
+    c = await env.login("c@x.com")
+    aid = (await env.album(c))["id"]
+    created = utcnow()
+    await _set(env, Album, aid, created_at=created)
+    env.mailer.outbox.clear()
+    await _run(env, created + timedelta(days=5, hours=1))  # 2 days left
+    body = env.mailer.outbox[-1].body
+    assert f"/album/{aid}\n" in body  # the app's album page (it used to say /albums/, which doesn't exist)
+    assert f"/album/{aid}/settings" in body  # upgrade link for free albums

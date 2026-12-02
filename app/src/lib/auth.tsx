@@ -15,6 +15,8 @@ type AuthValue = {
   verifyCode: (email: string, code: string) => Promise<void>;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<void>;
+  /** The name other members see (instead of your email). */
+  setName: (name: string) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -62,6 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(res.user);
       },
       signOut: clear,
+      setName: async (name) => setUser(await api<User>("PATCH", "/me", { body: { name: name.trim() } })),
       deleteAccount: async () => {
         await api("DELETE", "/me");
         await clear();

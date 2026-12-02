@@ -56,7 +56,7 @@ function messageFrom(body: unknown, status: number): string {
 }
 
 export async function api<T = unknown>(
-  method: "GET" | "POST" | "PATCH" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   opts: { body?: unknown; query?: Query } = {},
 ): Promise<T> {
@@ -78,7 +78,8 @@ export async function api<T = unknown>(
   if (res.status === 204) return undefined as T;
   const body = await res.json().catch(() => null);
   if (!res.ok) {
-    if (res.status === 401 && token) onUnauthorized();
+    const suspended = res.status === 403 && /suspended/i.test(messageFrom(body, res.status));
+    if ((res.status === 401 || suspended) && token) onUnauthorized(); // signed out; sign-in then says why
     throw new ApiError(res.status, messageFrom(body, res.status), (body as { detail?: unknown } | null)?.detail);
   }
   return body as T;

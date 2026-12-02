@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import delete, func, select
 
 from ..config import settings
-from ..deps import CurrentUser, Session
+from ..deps import SUSPENDED, CurrentUser, Session
 from ..mailer import get_mailer
 from ..models import Album, OtpCode, User, utcnow
 from ..services import delete_album
@@ -18,6 +18,8 @@ router = APIRouter(tags=["auth"])
 async def request_otp(body: OtpRequest, session: Session) -> None:
     email = body.email.lower()
     now = utcnow()
+    if await session.scalar(select(User.id).where(User.email == email, User.banned_at.is_not(None))):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, SUSPENDED)
     recent = await session.scalar(
         select(func.count()).where(OtpCode.email == email, OtpCode.created_at > now - timedelta(hours=1))
     )

@@ -1,9 +1,9 @@
-import { Image } from "expo-image";
 import { router } from "expo-router";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 
 import type { OfflineSummary } from "../lib/offlineTypes";
 import { useOfflineAlbums } from "../lib/useOfflineAlbums";
+import { CoverThumb } from "./AlbumCover";
 import { useTheme } from "../theme/ThemeProvider";
 import { radius, space } from "../theme/tokens";
 import { CardGrid } from "./Cards";
@@ -38,11 +38,7 @@ export function OfflineRowsSection({ label }: { label: string }) {
             style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [s.row, (pressed || hovered) && { backgroundColor: c.surface2 }]}
           >
             {i > 0 && <View style={[s.divider, { backgroundColor: c.border }]} />}
-            {previews[a.id]?.[0] ? (
-              <Image source={{ uri: previews[a.id]![0]!, cacheKey: `offline-cover-${a.id}` }} style={[s.cover, { backgroundColor: c.surface2 }]} contentFit="cover" />
-            ) : (
-              <View style={[s.cover, s.center, { backgroundColor: c.surface2 }]}><Icon name="images-outline" color={c.text3} /></View>
-            )}
+            <CoverThumb name={a.name} url={previews[a.id]?.[0]} style={s.cover} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Txt v="bodyStrong" numberOfLines={1}>{a.name}</Txt>
               <Txt v="small" color="text2" style={{ marginTop: 1 }}>{meta(a)}</Txt>
@@ -62,7 +58,7 @@ export function OfflineCardGrid() {
     <CardGrid
       leadFirst
       lead={{ label: "New offline album", icon: "add", hint: HINT, onPress: goNew }}
-      items={items.map((a) => ({ key: a.id, title: a.name, meta: meta(a), urls: previews[a.id] ?? [], icon: "images-outline", onPress: () => openAlbum(a.id) }))}
+      items={items.map((a) => ({ key: a.id, title: a.name, meta: meta(a), urls: previews[a.id] ?? [], onPress: () => openAlbum(a.id) }))}
     />
   );
 }
