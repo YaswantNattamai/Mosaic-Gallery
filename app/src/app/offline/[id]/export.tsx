@@ -45,12 +45,20 @@ export default function ExportOfflineAlbum() {
       <Wrap><TopBar title="Download album" subtitle={album?.name} left={<IconButton icon="close" label="Close" onPress={back} />} /></Wrap>
       <ScrollView>
         <Wrap style={{ maxWidth: 560, gap: space.lg, paddingTop: space.md, paddingBottom: 48 }}>
-          {phase === "ready" && (
+          {phase === "ready" && album && album.photos.length === 0 && (
+            <Empty
+              icon="images-outline"
+              title="Nothing to download yet"
+              body="This album has no photos yet. Add some, then download it as a .mosaic file."
+              action={<Button title="Add photos" icon="add" onPress={() => router.replace({ pathname: "/offline/[id]/add", params: { id } })} />}
+            />
+          )}
+          {phase === "ready" && album && album.photos.length > 0 && (
             <Empty
               icon="download-outline"
               title="Download as a .mosaic file"
-              body={`All ${album?.photos.length ?? ""} photos with their titles, tags, descriptions and folders. Keep it as a backup, or share it: anyone can open it in Mosaic.`}
-              action={<Button title={Platform.OS === "web" ? "Save .mosaic file" : "Download and share"} icon="download-outline" onPress={start} disabled={!album || album.photos.length === 0} />}
+              body={`All ${album.photos.length === 1 ? "1 photo" : `${album.photos.length} photos`} with their titles, tags, descriptions and folders. Keep it as a backup, or share it: anyone can open it in Mosaic.`}
+              action={<Button title={Platform.OS === "web" ? "Save .mosaic file" : "Download and share"} icon="download-outline" onPress={start} />}
             />
           )}
           {phase === "working" && progress && (

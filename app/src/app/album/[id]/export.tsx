@@ -48,12 +48,24 @@ export default function ExportScreen() {
       <Wrap><TopBar title="Download album" subtitle={a?.name} left={<IconButton icon="close" label="Close" onPress={back} />} /></Wrap>
       <ScrollView>
         <Wrap style={{ maxWidth: 560, gap: space.lg, paddingTop: space.md, paddingBottom: 48 }}>
-          {phase === "ready" && (
+          {phase === "ready" && a && a.photo_count === 0 && (
+            <Empty
+              icon="images-outline"
+              title="Nothing to download yet"
+              body={a.pending_count > 0
+                ? `This album's photos are still waiting for review. Downloads include approved photos only.`
+                : "This album has no photos yet. Add some, then download it as a .mosaic file."}
+              action={a.pending_count > 0
+                ? <Button title="Review photos" kind="line" onPress={() => router.replace({ pathname: "/album/[id]/queue", params: { id } })} />
+                : <Button title="Add photos" icon="add" onPress={() => router.replace({ pathname: "/album/[id]/upload", params: { id } })} />}
+            />
+          )}
+          {phase === "ready" && a && a.photo_count > 0 && (
             <Empty
               icon="download-outline"
               title="Download as a .mosaic file"
-              body={`All ${a?.photo_count ?? ""} photos in original quality${a ? ` (about ${formatBytes(a.storage_used_bytes)})` : ""}, with their titles, tags, descriptions and folders. The photos open on any device; the details show up in Mosaic.`}
-              action={<Button title={Platform.OS === "web" ? "Save .mosaic file" : "Download and share"} icon="download-outline" onPress={start} disabled={!a || a.photo_count === 0} />}
+              body={`All ${a.photo_count === 1 ? "1 photo" : `${a.photo_count} photos`} in original quality (about ${formatBytes(a.storage_used_bytes)}), with their titles, tags, descriptions and folders. The photos open on any device; the details show up in Mosaic.${a.pending_count > 0 ? ` Photos still waiting for review aren't included.` : ""}`}
+              action={<Button title={Platform.OS === "web" ? "Save .mosaic file" : "Download and share"} icon="download-outline" onPress={start} />}
             />
           )}
           {phase === "working" && progress && (
